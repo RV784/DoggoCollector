@@ -92,6 +92,10 @@ struct PhotoViewerView: View {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
+        // Full-bleed photography: use the whole display rather than leaving a
+        // strip for a side bar this screen doesn't have. (HIG sanctions this
+        // for "visual, immersive interfaces that don't scroll".)
+        .doggoImmersiveSurface()
         .navigationTransition(.zoom(sourceID: currentPhotoID, in: zoomNamespace))
         .sensoryFeedback(.selection, trigger: currentPhotoID)
         // A new photo is never carried in zoomed, and always shows its chrome.

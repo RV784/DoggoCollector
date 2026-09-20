@@ -76,10 +76,14 @@ struct CareView: View {
                     .padding(.top, DoggoSpacing.lg)
                     // Room so the last row clears the pinned bottom segment.
                     .padding(.bottom, 96)
+                    // One readable column instead of ~900pt-wide rows on the
+                    // inner display. No-op at phone width.
+                    .doggoReadableWidth()
                 }
                 .refreshable { await search() }
                 .overlay(alignment: .bottom) {
                     pinnedSegment
+                        .doggoReadableWidth()
                 }
             } else {
                 VStack(spacing: DoggoSpacing.lg) {
@@ -88,6 +92,7 @@ struct CareView: View {
                         .padding(.top, DoggoSpacing.lg)
                     noPermissionState
                         .padding(.horizontal, DoggoSpacing.lg)
+                        .doggoReadableWidth()
                 }
             }
         }
@@ -98,13 +103,15 @@ struct CareView: View {
             // ours too stacks two glass layers on one button.
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: { dismiss() }) {
-                    Image(systemName: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
                         .foregroundStyle(DoggoColor.marigold)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink(value: ProfileDestination()) {
-                    Image(systemName: "person.fill")
+                    Label("Profile", systemImage: "person.fill")
+                        .labelStyle(.iconOnly)
                         .foregroundStyle(DoggoColor.marigold)
                 }
             }
@@ -177,11 +184,13 @@ struct CareView: View {
     private var permissionedContent: some View {
         if searchFailed {
             searchFailedState
-                .frame(maxWidth: .infinity, minHeight: centeredStateMinHeight)
+                .frame(maxWidth: .infinity)
+                .doggoCenteredScrollState()
         } else if let places {
             if places.isEmpty {
                 noResultsState
-                    .frame(maxWidth: .infinity, minHeight: centeredStateMinHeight)
+                    .frame(maxWidth: .infinity)
+                .doggoCenteredScrollState()
             } else {
                 LazyVStack(spacing: DoggoSpacing.sm) {
                     ForEach(places) { place in
@@ -200,13 +209,14 @@ struct CareView: View {
             }
         } else {
             loadingState
-                .frame(maxWidth: .infinity, minHeight: centeredStateMinHeight)
+                .frame(maxWidth: .infinity)
+                .doggoCenteredScrollState()
         }
     }
 
-    /// Enough height that a Spacer-centered state reads as centered on screen
-    /// while living inside the (otherwise intrinsically-sized) scroll content.
-    private var centeredStateMinHeight: CGFloat { UIScreen.main.bounds.height * 0.6 }
+    // The centered loading/empty/error states get their height from the
+    // scroll container (see `doggoCenteredScrollState`), not from the main
+    // screen — which is ambiguous on a two-display device.
 
     private var loadingState: some View {
         VStack(spacing: DoggoSpacing.lg) {

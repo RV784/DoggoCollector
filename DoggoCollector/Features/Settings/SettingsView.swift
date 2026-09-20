@@ -31,7 +31,8 @@ struct SettingsView: View {
                 // its own glass circle per toolbar item.
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: { dismiss() }) {
-                        Image(systemName: "chevron.left")
+                        Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
                             .foregroundStyle(DoggoColor.ink)
                     }
                 }

@@ -18,8 +18,8 @@ private enum SurfaceState {
 struct CollectionView: View {
     @Environment(GameCenterAuthProvider.self) private var authProvider
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.modelContext) private var modelContext
     @Environment(DisplayMetrics.self) private var displayMetrics
+    @Environment(\.modelContext) private var modelContext
     @Query(sort: \CaughtDog.caughtAt, order: .reverse) private var catches: [CaughtDog]
 
     @Namespace private var morphNamespace
@@ -41,14 +41,164 @@ struct CollectionView: View {
     /// expand the instant the user scrolls back up (not only at the top).
     @State private var lastScrolled: CGFloat = 0
 
-    /// The camera panel's device-concentric corner radius: the display's own
-    /// corner minus the panel's `lg` inset (a uniform gap to the screen edge).
-    /// A CONSTANT — resolved from DisplayMetrics (read once at the window root),
-    /// so it matches the device with zero morph lag. Falls back to 32.
+    // MARK: Adaptive layout (see DesignSystem/AdaptiveLayout.swift)
+    //
+    // Everything that used to be derived from `UIScreen.main` is measured from
+    // the container instead. On a two-display device "the main screen" is
+    // ambiguous — and on the Duo's inner display it was resolving to the OUTER
+    // display's width, which left the catch pill stranded a few hundred points
+    // from the paw button it's supposed to sit beside.
+
+    /// The size this screen actually got.
+    @State private var containerSize: CGSize = .zero
+    /// How much room the system's vertical bar takes on the trailing edge, so
+    /// the action bar can reach out under it to the screen's true edge.
+    @State private var trailingInset: CGFloat = 0
+    /// The fold, when the device has one and it's currently active.
+    @State private var fold: DoggoFold = .none
+
+    /// Width available to the scrolling content, inside its horizontal padding.
+    /// Derived from `containerSize`, which comes from a GeometryReader whose
+    /// size nothing inside this screen can influence (see `body`).
+    private var contentWidth: CGFloat { max(containerSize.width - 2 * DoggoSpacing.lg, 0) }
+
+    /// Even column count, chosen from the width the grid actually has.
+    private var gridColumns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: DoggoSpacing.md),
+            count: DoggoAdaptive.gridColumns(forContentWidth: contentWidth)
+        )
+    }
+
+    /// How wide the bottom bar — and the camera panel that morphs out of it —
+    /// is allowed to grow.
+    ///
+    /// Capped, and kept on the leading side, so the app's primary control never
+    /// reaches the centre of the inner display where the fold lands. At phone
+    /// width the cap never binds, so this is a no-op on a regular iPhone.
+    /// The bar's width, COMPUTED rather than measured.
+    ///
+    /// Measuring it was a feedback loop: the pill's explicit width is derived
+    /// from the bar, and the bar was sized by its content, so the two chased
+    /// each other and pinned the layout engine at 100% CPU. The cap and the
+    /// padding fully determine this, so there's nothing to measure.
+    private var actionBarWidth: CGFloat { actionBarMaxWidth }
+
+    private var actionBarMaxWidth: CGFloat {
+        let trailingRegion = fold.trailingRegionWidth(inTotalWidth: actionBarAvailableWidth)
+        let usable = max(trailingRegion - DoggoSpacing.lg - actionBarTrailingInset, 0)
+        guard usable > 0 else { return DoggoAdaptive.actionBarMaxWidth }
+        return min(DoggoAdaptive.actionBarMaxWidth, usable)
+    }
+
+    /// Whether the system has moved its bars to the trailing edge.
+    ///
+    /// Read straight off the inset we already measure, by the same rule (and
+    /// threshold) `DoggoBarEdge` uses: a notch or Dynamic Island never produces
+    /// a horizontal inset this large, so anything bigger is a vertical bar.
+    /// Cheaper than a second geometry probe for the one fact this screen needs.
+    private var barsAreVertical: Bool { trailingInset > 24 }
+
+    /// The full width the action bar may draw into — the display itself, not
+    /// the safe area inside it.
+    ///
+    /// iPhone Duo's vertical bar sits at the trailing edge, ABOVE this row
+    /// rather than beside it, so stopping the button at the safe-area line
+    /// left a wide empty strip down the right of the screen. The button runs
+    /// out under the bar to the screen's true edge instead.
+    private var actionBarAvailableWidth: CGFloat {
+        let base = containerSize.width > 0 ? containerSize.width : DoggoAdaptive.actionBarMaxWidth
+        return base + (barsAreVertical ? trailingInset : 0)
+    }
+
+    /// Slides the row out across the strip the system's vertical bar occupies,
+    /// so the button reaches the screen's true trailing edge.
+    ///
+    /// An OFFSET, not `.ignoresSafeArea(.trailing)`. Ignoring the inset
+    /// genuinely resizes the layer, which made it the widest thing in the
+    /// screen's ZStack — the stack grew to fit it, the fixed frame outside
+    /// centred that oversized stack, and every other layer shifted left by
+    /// half the difference (the greeting and the cards ran off the leading
+    /// edge). An offset moves what is DRAWN and never changes what was laid
+    /// out, so nothing else can be dragged around by it.
+    ///
+    /// The bottom edge stays a genuine `ignoresSafeArea`: that layer is only
+    /// a row tall, so growing it can't make it the tallest child.
+    private var actionBarTrailingOffset: CGFloat {
+        barsAreVertical ? trailingInset : 0
+    }
+
+    /// The width the action-bar LAYER reports, between its two margins.
+    ///
+    /// A fixed frame, not `maxWidth: .infinity`. The button inside carries an
+    /// explicit width (it has to, for the pill↔circle collapse to interpolate)
+    /// and that width now deliberately exceeds the safe area — and a FLEXIBLE
+    /// frame given an inflexible child reports the CHILD's width, not the
+    /// proposal. That made this layer the widest thing in the screen's ZStack,
+    /// grew the stack, and shifted the greeting and the cards off the leading
+    /// edge. A fixed frame reports exactly what it's told and simply lets the
+    /// button overhang, which is the whole point.
+    private var actionBarLayerWidth: CGFloat {
+        max(containerSize.width - DoggoSpacing.lg - actionBarTrailingInset, 0)
+    }
+
+    /// The trailing margin, from the true screen edge.
+    ///
+    /// Wider where the system's vertical bar is, because that's what centres
+    /// the collapsed circle in the BAR'S own column: it ends up in the
+    /// bottom-right corner in line with the Map and Care buttons above it,
+    /// reading as the bottom of that group rather than as a stray control
+    /// floating next to it. On a conventional iPhone there is no such column,
+    /// so it matches the leading margin and the pill is evenly inset.
+    private var actionBarTrailingInset: CGFloat {
+        barsAreVertical ? DoggoSpacing.xl : DoggoSpacing.lg
+    }
+
+    /// The bottom margin, from the true screen edge. Matches the trailing one,
+    /// so the collapsed circle sits in a square corner: on iPhone Duo that
+    /// puts it the same distance below the bar as it is inside it, in line
+    /// with the system's own bottom-of-the-bar control; on a conventional
+    /// iPhone it's the same 16 as the leading and trailing edges, which is
+    /// what makes the expanded button evenly inset on all three sides.
+    private var actionBarBottomInset: CGFloat { actionBarTrailingInset }
+
+    /// The camera panel's clip shape: device-concentric corners.
+    ///
+    /// `ConcentricRectangle` is the right tool — it resolves its corners
+    /// against the enclosing container, accounting for the panel's own inset,
+    /// so the gap to the screen edge stays uniform on any device, including
+    /// both of iPhone Duo's displays (which have different corner radii).
+    ///
+    /// But it only resolves when something up the chain actually declares a
+    /// concentric container. This panel floats in a plain ZStack, so a bare
+    /// `ConcentricRectangle()` resolved to ZERO and rendered a square-cornered
+    /// viewfinder. Hence `.concentric(minimum:)`: take the real concentric
+    /// value when SwiftUI can resolve one, and never fall below the display's
+    /// own corner minus this panel's inset.
+    ///
+    /// Decision #32 avoided this shape after a crash and a frozen morph, but
+    /// neither was the shape's fault: the crash was `AVCaptureVideoPreviewLayer
+    /// .session` attached synchronously during the morph layout (now deferred a
+    /// runloop turn), and the freeze was camera work inside the morph
+    /// transaction (the feed now mounts ~0.34s after the growth finishes).
+    private var panelShape: ConcentricRectangle {
+        ConcentricRectangle(corners: .concentric(minimum: .fixed(panelCornerRadius)))
+    }
+
+    /// The display's own corner minus the panel's inset — a uniform gap to the
+    /// screen edge. Read fresh from `DisplayMetrics`, which now re-resolves on
+    /// every display change (a value cached at launch is wrong on the Duo's
+    /// other display after a fold). Falls back to 32.
     private var panelCornerRadius: CGFloat {
-        guard let display = displayMetrics.displayCornerRadius else { return 32 }
-        let concentric = display - DoggoSpacing.lg
-        return concentric > 0 ? concentric : 32
+        DoggoAdaptive.viewfinderCornerRadius(displayCorner: displayMetrics.displayCornerRadius)
+    }
+
+    /// The viewfinder's size — always 9:16, always inset from every edge.
+    /// `containerSize` comes from a GeometryReader inside the safe area, so
+    /// iPhone Duo's vertical bar is already excluded and the panel keeps clear
+    /// of it without any pose-specific arithmetic.
+    private var viewfinder: CGSize {
+        DoggoAdaptive.viewfinderSize(in: containerSize, inset: DoggoSpacing.lg)
     }
 
     private var hasWards: Bool { catches.contains { $0.isWard } }
@@ -56,10 +206,6 @@ struct CollectionView: View {
     private var dosesDueTodayCount: Int { TodaysCare.dueTodayCount(for: catches) }
 
     private let mechanic = PackCollectorMechanic()
-    private let columns = [
-        GridItem(.flexible(), spacing: DoggoSpacing.md),
-        GridItem(.flexible(), spacing: DoggoSpacing.md),
-    ]
 
     // Matches the reference morph: a fairly stiff, grounded spring — not the
     // softer springs used for ordinary UI feedback elsewhere in the app.
@@ -73,6 +219,8 @@ struct CollectionView: View {
     // damping is what gives the settle its overshoot/bounce.
     private let collapseAnimation: Animation = .spring(response: 0.42, dampingFraction: 0.7, blendDuration: 0)
 
+    /// Retained as the action bar's height (it was sized to match the paw
+    /// button that used to sit beside the pill).
     private let pawButtonSize: CGFloat = 58
     /// Both circular buttons shrink a touch once collapsed, back to full size
     /// when expanded.
@@ -80,8 +228,11 @@ struct CollectionView: View {
     /// The pill's expanded width — screen minus the bar's horizontal padding,
     /// the paw button, and the gap between them. Explicit (not a greedy fill)
     /// so the collapse interpolates smoothly in both directions.
+    /// Care moved into the navigation bar, so the pill owns the whole action
+    /// bar now. Still explicit rather than greedy, so the pill↔circle collapse
+    /// interpolates smoothly in both directions.
     private var fullCatchWidth: CGFloat {
-        UIScreen.main.bounds.width - 2 * DoggoSpacing.lg - DoggoSpacing.md - pawButtonSize
+        max(actionBarWidth, collapsedButtonSize)
     }
 
     // TEMP-PAYWALL-PREVIEW: remove with the matching .sheet below.
@@ -89,6 +240,17 @@ struct CollectionView: View {
 
     var body: some View {
         NavigationStack {
+            // A GeometryReader, NOT an `.onGeometryChange` on the ZStack.
+            //
+            // Sizing anything inside the stack from a measurement OF the stack
+            // is a feedback loop: the catch pill needs an explicit width (so
+            // the pill↔circle collapse interpolates), that width demands space,
+            // the stack grows to fit it, the measurement grows, the pill grows
+            // again — and the content ends up hundreds of points wider than the
+            // display, spilling off both edges. A GeometryReader's own size is
+            // fixed by its PARENT, so nothing inside can inflate it. That's
+            // what makes it a safe source of truth.
+            GeometryReader { geo in
             ZStack(alignment: .bottom) {
                 PackMeshBackground()
 
@@ -100,6 +262,7 @@ struct CollectionView: View {
                             EmptyStateView()
                                 .padding(.top, DoggoSpacing.xxl)
                                 .padding(.horizontal, DoggoSpacing.lg)
+                                .doggoReadableWidth()
                         } else {
                             if hasWards {
                                 wardsSection
@@ -143,37 +306,42 @@ struct CollectionView: View {
                 ZStack {
                     if surfaceState == .idle {
                         GlassEffectContainer {
-                            // catch button pinned leading, paw pinned trailing —
-                            // independent so the catch pill can collapse to a
-                            // circle on the left without dragging the paw inward.
-                            // When collapsed, the doses chip slides in beside the
-                            // circle (matchedGeometryEffect animates it down from
-                            // its floating spot above).
-                            ZStack {
-                                HStack(spacing: DoggoSpacing.md) {
-                                    catchButton(collapsed: catchCollapsed)
-                                    if catchCollapsed, dosesDueTodayCount > 0 {
-                                        todaysCareChip(collapsed: true)
-                                            .matchedGeometryEffect(id: "dosesChip", in: morphNamespace)
-                                    }
-                                    Spacer(minLength: 0)
+                            // Everything is pinned TRAILING, so the button
+                            // collapses into a circle in the bottom-right
+                            // corner rather than shrinking away to the left.
+                            // The doses chip slides in beside it, on its
+                            // leading side (matchedGeometryEffect animates it
+                            // down from its floating spot above).
+                            HStack(spacing: DoggoSpacing.md) {
+                                Spacer(minLength: 0)
+                                if catchCollapsed, dosesDueTodayCount > 0 {
+                                    todaysCareChip(collapsed: true)
+                                        .matchedGeometryEffect(id: "dosesChip", in: morphNamespace)
                                 }
-                                HStack(spacing: 0) {
-                                    Spacer(minLength: 0)
-                                    pawButton
-                                }
+                                catchButton(collapsed: catchCollapsed)
                             }
                         }
                     }
                 }
-                .padding(.horizontal, DoggoSpacing.lg)
-                // The outer ZStack is inset by the bottom safe area, so a plain
+                // Capped to its compact-display width and pinned trailing. At
+                // phone width the cap can't bind, so the button simply spans
+                // the screen with the same 16pt margin on all three sides.
+                // Open iPhone Duo and it stays that size and that distance
+                // from the trailing edge — it moves to the right half of the
+                // display rather than stretching across it, which also keeps
+                // it clear of the fold.
+                .frame(maxWidth: actionBarMaxWidth, alignment: .trailing)
+                .frame(width: actionBarLayerWidth, alignment: .trailing)
+                .padding(.leading, DoggoSpacing.lg)
+                .padding(.trailing, actionBarTrailingInset)
+                // The outer ZStack is inset by the safe area, so a plain
                 // .padding(.bottom, lg) here stacks on top of that inset (~34pt)
                 // and the gap below the buttons ends up much larger than the
-                // matching lg gap on the leading/trailing. Extend into the safe
-                // area and pad from the true screen edge so all three match.
-                .padding(.bottom, DoggoSpacing.lg)
+                // matching gap on the leading/trailing. Reach past it and pad
+                // from the true screen edge so all three match.
+                .padding(.bottom, actionBarBottomInset)
                 .ignoresSafeArea(.container, edges: .bottom)
+                .offset(x: actionBarTrailingOffset)
 
                 // The "N doses due today" chip's *expanded* home — floating just
                 // above the pill. When the pill collapses it hands off (via the
@@ -185,14 +353,22 @@ struct CollectionView: View {
                                 .matchedGeometryEffect(id: "dosesChip", in: morphNamespace)
                             Spacer(minLength: 0)
                         }
-                        .padding(.horizontal, DoggoSpacing.lg)
                     }
                 }
+                // Same capped, trailing-pinned region as the bar, so the chip
+                // sits above the button's leading edge instead of drifting off
+                // to the far side of a wide display.
+                .frame(maxWidth: actionBarMaxWidth, alignment: .trailing)
+                .frame(width: actionBarLayerWidth, alignment: .trailing)
+                .padding(.leading, DoggoSpacing.lg)
+                .padding(.trailing, actionBarTrailingInset)
                 // Share the button bar's coordinate frame (true screen edge, not
                 // the safe-area line) so the chip stays the same ~8pt above the
                 // pill now that the pill sits lower.
                 .padding(.bottom, 90)
                 .ignoresSafeArea(.container, edges: .bottom)
+                .offset(x: actionBarTrailingOffset)
+
 
                 // Stable anchor for the active camera panel. Shares the pill's
                 // coordinate frame (true screen edge) so the panel's bottom lines
@@ -200,10 +376,17 @@ struct CollectionView: View {
                 ZStack {
                     if surfaceState == .camera {
                         cameraPanel
+                            .frame(width: viewfinder.width, height: viewfinder.height)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.horizontal, DoggoSpacing.lg)
-                            .padding(.bottom, DoggoSpacing.lg)
+                            .padding(.bottom, actionBarBottomInset)
                     }
                 }
+                // Bottom only, unlike the button above it. The button is a
+                // single row that can pass safely UNDER the vertical bar, but
+                // the viewfinder is tall enough to reach the Map and Care
+                // buttons in it — so it stays inside the safe area and sits
+                // beside the bar rather than behind it.
                 .ignoresSafeArea(.container, edges: .bottom)
 
                 // Stable anchor for the post-catch celebration — the
@@ -220,7 +403,59 @@ struct CollectionView: View {
                     }
                 }
             }
-            .toolbar(.hidden, for: .navigationBar)
+            .frame(width: geo.size.width, height: geo.size.height)
+            // Adapt to the space we actually have — not to a device, an
+            // orientation, or a fold pose (Apple's core guidance for Duo).
+            .onAppear {
+                containerSize = geo.size
+                trailingInset = geo.safeAreaInsets.trailing
+            }
+            .onChange(of: geo.size) { _, newValue in
+                containerSize = newValue
+                trailingInset = geo.safeAreaInsets.trailing
+            }
+            .onFoldChange { fold = $0 }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            // Map and Care are REAL toolbar items, not floating custom views.
+            //
+            // That's the whole reason they land in iPhone Duo's vertical bar:
+            // the system only places controls there if they belong to a
+            // navigation container's bar ("controls on the side include both
+            // system and app elements" — HIG). Custom views floating in the
+            // content area, however carefully positioned, sit BESIDE that bar
+            // rather than in it.
+            //
+            // Two gotchas this cost real time to find:
+            //  * `.toolbar(.hidden, for: .navigationBar)` suppresses toolbar
+            //    items entirely — they render nowhere. The bar has to be
+            //    visible. It costs nothing here: with no title and .inline,
+            //    it's an empty transparent bar and the scrolling "Your Pack"
+            //    header doesn't move.
+            //  * `.axisBehavior(.verticalPreferred)` is iOS 27.1-only, so it
+            //    would need an availability guard. It isn't needed: a
+            //    symbol-only item goes vertical on its own.
+            //
+            // `.topBarTrailing` rather than `.bottomBar`: bottom-bar items
+            // render as a floating capsule ON TOP of the "Catch a doggo" pill
+            // on a regular iPhone. Top-trailing is clean on both, and puts
+            // these two where the HIG wants navigation — the top of the
+            // vertical axis.
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: MapDestination()) {
+                        Label("Map", systemImage: "mappin")
+                    }
+                    .tint(DoggoColor.marigold)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink(value: CareDestination()) {
+                        Label("Care", systemImage: "pawprint.fill")
+                    }
+                    .tint(DoggoColor.marigold)
+                }
+            }
             // Restore left-edge swipe-back on every pushed screen — all of
             // them hide the system back button, which otherwise kills the
             // gesture. Map opts out (see InteractiveSwipeBack.isSuppressed).
@@ -294,11 +529,6 @@ struct CollectionView: View {
                     .foregroundStyle(DoggoColor.ink)
             }
             Spacer()
-            NavigationLink(value: MapDestination()) {
-                Image(systemName: "mappin")
-                    .foregroundStyle(DoggoColor.marigold)
-                    .glassCircleChrome(size: 50)
-            }
         }
     }
 
@@ -406,7 +636,7 @@ struct CollectionView: View {
     private var allCatchesSection: some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.md) {
             sectionHeader("All Catches")
-            LazyVGrid(columns: columns, spacing: DoggoSpacing.md) {
+            LazyVGrid(columns: gridColumns, spacing: DoggoSpacing.md) {
                 ForEach(catches) { dog in
                     NavigationLink(value: dog) {
                         DoggoCardView(
@@ -429,7 +659,12 @@ struct CollectionView: View {
     }
 
     /// One card + a peek of the next, so the carousel reads as scrollable.
-    private var wardCardWidth: CGFloat { UIScreen.main.bounds.width * 0.72 }
+    /// Measured from the container, and capped so a single ward card doesn't
+    /// become absurdly large on the inner display.
+    private var wardCardWidth: CGFloat {
+        let base = contentWidth > 0 ? contentWidth : DoggoAdaptive.actionBarMaxWidth
+        return min(base * 0.72, 360)
+    }
 
     // MARK: - The morphing surface (peer-layer pattern)
     //
@@ -446,15 +681,18 @@ struct CollectionView: View {
     // (see CatchCelebrationView), so pill → viewfinder → card is one
     // continuous morph rather than a hard cut to a modal.
 
-    /// The hero "Catch a doggo" control. `collapsed` swaps it between the
-    /// full-width labelled pill and a paw-button-sized circle (icon only). The
-    /// corner radius stays `.pill` the whole time — on a 58×58 square that's a
-    /// circle — so the frame is the only thing changing, which keeps the
-    /// camera morph (matchedGeometryEffect on the same background) intact.
+    /// The hero "Catch a doggo" control, bottom-leading, and the source of the
+    /// camera morph. `collapsed` swaps it between the full-width labelled bar
+    /// and an icon-only square.
+    ///
+    /// It wears `panelShape` — the SAME device-concentric shape as the
+    /// viewfinder it grows into — so the morph only ever interpolates a frame,
+    /// never a shape. A corner radius wider than half the side is clamped to
+    /// half, so the collapsed square still renders as a circle for free.
     private func catchButton(collapsed: Bool) -> some View {
         Button(action: openCamera) {
             DoggoColor.marigold.opacity(0.85)
-                .clipShape(RoundedRectangle(cornerRadius: DoggoRadius.pill))
+                .clipShape(panelShape)
                 .overlay {
                     Group {
                         if collapsed {
@@ -470,7 +708,7 @@ struct CollectionView: View {
                     .foregroundStyle(DoggoColor.cream)
                     .transition(.opacity)
                 }
-                .glassEffect(.clear.tint(DoggoColor.marigold).interactive(), in: .rect(cornerRadius: DoggoRadius.pill))
+                .glassEffect(.clear.tint(DoggoColor.marigold).interactive(), in: panelShape)
                 .glassEffectTransition(.identity)
                 .matchedGeometryEffect(id: "catchSurface", in: morphNamespace)
                 .frame(width: collapsed ? collapsedButtonSize : fullCatchWidth,
@@ -548,19 +786,10 @@ struct CollectionView: View {
         .buttonStyle(.plain)
     }
 
-    private var pawButton: some View {
-        NavigationLink(value: CareDestination()) {
-            Image(systemName: "pawprint.fill")
-                .foregroundStyle(DoggoColor.marigold)
-                .glassCircleChrome(size: catchCollapsed ? collapsedButtonSize : pawButtonSize)
-        }
-        .buttonStyle(.plain)
-    }
-
     private var cameraPanel: some View {
         ZStack {
             Color.black
-                .clipShape(RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous))
+                .clipShape(panelShape)
                 .matchedGeometryEffect(id: "catchSurface", in: morphNamespace)
 
             // Mounted only once the growth is finished (showCameraFeed) — the
@@ -572,11 +801,10 @@ struct CollectionView: View {
                     onClose: closeCamera,
                     onCaught: handleCaught
                 )
-                .clipShape(RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous))
+                .clipShape(panelShape)
                 .transition(.opacity)
             }
         }
-        .frame(height: UIScreen.main.bounds.height * 0.62)
         .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 

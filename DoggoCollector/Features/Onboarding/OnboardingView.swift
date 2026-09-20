@@ -68,6 +68,7 @@ struct OnboardingView: View {
                     .disabled(!isValid)
             }
             .padding(.bottom, DoggoSpacing.xl)
+            .doggoReadableWidth(460)
         }
         .onAppear { isFocused = true }
     }

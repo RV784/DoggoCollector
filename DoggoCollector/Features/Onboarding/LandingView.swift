@@ -41,6 +41,7 @@ struct LandingView: View {
                 PillButton(title: "Get started", action: onGetStarted)
             }
             .padding(DoggoSpacing.xl)
+            .doggoReadableWidth(460)
         }
     }
 }

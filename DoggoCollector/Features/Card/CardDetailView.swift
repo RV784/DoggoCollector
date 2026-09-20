@@ -111,7 +111,7 @@ struct CardDetailView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                circleButton("chevron.left", tint: DoggoColor.ink) {
+                circleButton("Back", "chevron.left", tint: DoggoColor.ink) {
                     dismiss()
                 }
             }
@@ -121,7 +121,7 @@ struct CardDetailView: View {
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
-                circleButton(dog.isFavorite ? "heart.fill" : "heart", tint: DoggoColor.heartPink) {
+                circleButton(dog.isFavorite ? "Unfavourite" : "Favourite", dog.isFavorite ? "heart.fill" : "heart", tint: DoggoColor.heartPink) {
                     dog.isFavorite.toggle()
                 }
             }
@@ -255,7 +255,10 @@ struct CardDetailView: View {
                 Button("Passed away", systemImage: "leaf.fill") { archiveWard(as: .passed) }
                 Button("Lost contact", systemImage: "questionmark.circle") { archiveWard(as: .lostContact) }
             } label: {
-                Image(systemName: "ellipsis")
+                // The ellipsis is reserved for overflow, per the HIG — every
+                // other menu in the app carries its own distinct symbol.
+                Label("More", systemImage: "ellipsis")
+                    .labelStyle(.iconOnly)
                     .foregroundStyle(DoggoColor.ink)
             }
         }
@@ -272,9 +275,15 @@ struct CardDetailView: View {
     // own Liquid Glass circle automatically. Wrapping it in our own glass
     // too stacks two glass layers on the same button (the "never nest glass
     // inside glass" rule), which rendered as two overlapping circles.
-    private func circleButton(_ systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
+    ///
+    /// The `title` is never displayed — but the system uses it for the item's
+    /// entry in the vertical bar's overflow menu on iPhone Duo, and for
+    /// VoiceOver. The HIG asks for a title on every non-text-only bar item
+    /// for exactly this reason.
+    private func circleButton(_ title: String, _ systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
+            Label(title, systemImage: systemName)
+                .labelStyle(.iconOnly)
                 .foregroundStyle(tint)
         }
     }

@@ -78,6 +78,7 @@ struct ShareView: View {
         }
         .padding(.top, DoggoSpacing.lg)
         .background(shareBackground.ignoresSafeArea())
+        .doggoImmersiveSurface()
         .task(id: selectedColorway) {
             renderedImage = renderCard()
         }

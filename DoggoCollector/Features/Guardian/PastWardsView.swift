@@ -44,6 +44,7 @@ struct PastWardsView: View {
                 }
             }
             .padding(DoggoSpacing.lg)
+            .doggoReadableWidth()
         }
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -51,7 +52,8 @@ struct PastWardsView: View {
             // own glass circle per toolbar item.
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: { dismiss() }) {
-                    Image(systemName: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
                         .foregroundStyle(DoggoColor.ink)
                 }
             }

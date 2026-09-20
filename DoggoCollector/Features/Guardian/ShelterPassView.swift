@@ -53,6 +53,8 @@ struct ShelterPassView: View {
                 )
             }
         }
+        // A printed document on a light field — full-bleed by design.
+        .doggoImmersiveSurface()
         .task { await prepare() }
         .sheet(isPresented: $showActivitySheet) {
             if let pdfURL { ActivityView(activityItems: [pdfURL]) }

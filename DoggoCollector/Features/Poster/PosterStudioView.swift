@@ -87,6 +87,8 @@ struct PosterStudioView: View {
                 }
             }
         }
+        // The poster studio is a full-bleed canvas + ceremony.
+        .doggoImmersiveSurface()
         .task { await prepareImages() }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }

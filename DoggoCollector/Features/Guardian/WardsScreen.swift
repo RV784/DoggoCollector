@@ -21,6 +21,7 @@ struct WardsScreen: View {
         ScrollView {
             WardsListView(catches: catches)
                 .padding(DoggoSpacing.lg)
+                .doggoReadableWidth()
         }
         .background(DoggoColor.cream)
         .navigationBarBackButtonHidden(true)
@@ -29,7 +30,8 @@ struct WardsScreen: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { dismiss() } label: {
-                    Image(systemName: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
                         .foregroundStyle(DoggoColor.ink)
                 }
             }

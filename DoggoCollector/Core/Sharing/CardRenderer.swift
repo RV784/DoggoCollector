@@ -7,11 +7,20 @@ import SwiftUI
 
 @MainActor
 enum CardRenderer {
+    /// The scale shared output is rasterized at.
+    ///
+    /// Deliberately a constant rather than the device's display scale: this
+    /// image leaves the device, so its quality should not depend on which
+    /// display happened to render it. On a two-display device like iPhone Duo
+    /// `UIScreen.main.scale` is ambiguous anyway (and is being deprecated), and
+    /// 3× matches every current iPhone, so nothing about the output changes.
+    private static let exportScale: CGFloat = 3
+
     /// Rasterizes any SwiftUI view (a `DoggoCardView`, typically) into a
-    /// shareable image at the device's display scale.
+    /// shareable image.
     static func renderImage<V: View>(_ view: V, size: CGSize) -> UIImage? {
         let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
-        renderer.scale = UIScreen.main.scale
+        renderer.scale = exportScale
         return renderer.uiImage
     }
 

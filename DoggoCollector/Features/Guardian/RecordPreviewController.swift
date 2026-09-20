@@ -48,11 +48,14 @@ struct RecordPreviewController: View {
         if attachment.isPDF {
             PDFKitView(data: attachment.data)
         } else if let uiImage = PhotoDecoder.image(from: attachment.data, size: .card) {
+            // Fit the page we're actually given, not "the main screen" — on a
+            // two-display device that's ambiguous, and this pager is already
+            // sized by its container.
             ScrollView([.horizontal, .vertical]) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxWidth: UIScreen.main.bounds.width)
+                    .containerRelativeFrame(.horizontal)
             }
         } else {
             Text("Couldn't load this attachment")

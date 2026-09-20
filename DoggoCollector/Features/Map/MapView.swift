@@ -45,7 +45,12 @@ struct MapView: View {
         ZStack(alignment: .top) {
             Map(position: $cameraPosition) {
                 if mapMode == .mine {
-                    ForEach(catches) { dog in
+                    // `locatedCatches`, not `catches`: a dog caught without a
+                    // location fix stores (0, 0), and pinning that draws it at
+                    // Null Island in the Gulf of Guinea — an ocean of empty
+                    // blue tiles with a dog's name floating in it. The map's
+                    // centre already excluded (0, 0); the pins didn't.
+                    ForEach(locatedCatches) { dog in
                         Annotation(dog.name, coordinate: CLLocationCoordinate2D(latitude: dog.latitude, longitude: dog.longitude)) {
                             pin.onTapGesture { selectedDog = dog }
                         }
@@ -99,6 +104,9 @@ struct MapView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        // The map fills the display; its controls float over it as a
+        // deliberate overlay rather than a bar.
+        .doggoImmersiveSurface()
         .task {
             youLocation = await locationProvider.currentLocation()?.coordinate
         }
@@ -146,9 +154,15 @@ struct MapView: View {
         }
     }
 
+    /// Catches we actually know the location of. A missing fix is stored as
+    /// (0, 0) — a real place in the Atlantic, so it must never be mapped.
+    private var locatedCatches: [CaughtDog] {
+        catches.filter { !($0.latitude == 0 && $0.longitude == 0) }
+    }
+
     private var neighborhoodCenter: CLLocationCoordinate2D? {
         if let youLocation { return youLocation }
-        let located = catches.filter { !($0.latitude == 0 && $0.longitude == 0) }
+        let located = locatedCatches
         guard !located.isEmpty else { return nil }
         return CLLocationCoordinate2D(
             latitude: located.map(\.latitude).reduce(0, +) / Double(located.count),

@@ -33,6 +33,7 @@ struct DogGalleryView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(GuardianEntitlementStore.self) private var entitlements
+    @Environment(DisplayMetrics.self) private var displayMetrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Only for the freemium free-ward count (decision #25).
     @Query private var catches: [CaughtDog]
@@ -45,6 +46,10 @@ struct DogGalleryView: View {
 
     private enum Surface { case gallery, camera }
     @State private var surface: Surface = .gallery
+    /// The live feed mounts only once the panel has finished growing. Keeping
+    /// `AVCaptureSession` startup out of the morph's transaction is what stops
+    /// it stuttering — and, on an earlier build, freezing outright.
+    @State private var showCameraFeed = false
     @State private var careMode = false
 
     /// The photo whose full-screen viewer is pushed. nil = grid only.
@@ -74,6 +79,102 @@ struct DogGalleryView: View {
     /// breathes a little wider than the app's default content margin.
     private let screenInset: CGFloat = 30
 
+    /// The size this screen actually got, and the fold if there is one — every
+    /// adaptive decision below comes from these, never from `UIScreen`.
+    @State private var containerSize: CGSize = .zero
+    /// The horizontal safe-area insets, so the hero can bleed past them.
+    ///
+    /// The GeometryReader sits inside the safe area, so `geo.size.width` stops
+    /// at the vertical bar — sizing the hero to that left a cream gutter down
+    /// the trailing edge. But simply making the hero WIDER grows the scroll
+    /// content and shifts the whole screen sideways. So the hero takes the
+    /// full width and then pulls it back in with matching NEGATIVE padding:
+    /// it draws edge to edge while its parent still measures it at the
+    /// container width.
+    @State private var hInsets: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+
+    // No `bleedWidth` either: the hero fills its column and bleeds past the
+    // safe area with the negative padding at its call site, for the same
+    // reason.
+    @State private var fold: DoggoFold = .none
+    /// Which edge iPhone Duo moved system bars to, or nil on a conventional
+    /// iPhone. Symbol-only chrome follows it; the labelled Care Mode pill
+    /// stays a horizontal bottom control, per the HIG.
+    @State private var barEdge: DoggoBarEdge = .none
+
+    /// Mosaic column count, from the width the grid actually has.
+    ///
+    /// The mosaic is full-bleed, so this is the container width. Even counts on
+    /// a wide display keep a gutter — not a photo — over the fold; the classic
+    /// 3 stays on every phone and on the Duo's outer display, where it's the
+    /// reference layout and there's no fold to divide anything.
+    private var mosaicColumns: Int {
+        let width = isSplitLayout ? splitPaneWidth : containerSize.width
+        return width < 520 ? 3 : DoggoAdaptive.gridColumns(forContentWidth: width)
+    }
+
+    /// The hero's height. 430 is the design's value and the FLOOR — shrinking
+    /// it clipped the item-count line under the mosaic, so this only ever
+    /// grows, and only on a container tall enough to warrant it. Every phone
+    /// and both Duo displays land on exactly 430, unchanged.
+    private var heroHeight: CGFloat {
+        guard containerSize.height > 0 else { return 430 }
+        return min(max(430, containerSize.height * 0.5), 560)
+    }
+
+    /// The viewfinder's corners, device-concentric — the same shape, resolved
+    /// the same way, as CollectionView's panel, so the camera looks identical
+    /// whichever button opened it.
+    ///
+    /// The explicit minimum is load-bearing: a bare `ConcentricRectangle()`
+    /// has no concentric container to resolve against in a floating panel and
+    /// renders SQUARE. See CollectionView's `panelShape`.
+    private var galleryPanelShape: ConcentricRectangle {
+        ConcentricRectangle(corners: .concentric(minimum: .fixed(panelCornerRadius)))
+    }
+
+    /// The same radius the Pack screen's viewfinder uses — one control, one
+    /// shape, whichever button opened it.
+    private var panelCornerRadius: CGFloat {
+        DoggoAdaptive.viewfinderCornerRadius(displayCorner: displayMetrics.displayCornerRadius)
+    }
+
+    /// The mosaic's width: the display, less the rail it must stay clear of.
+    /// On a wide display a ward's dossier sits BESIDE the gallery instead of
+    /// replacing it — the inner display has room for both, and swapping one
+    /// for the other wastes most of it.
+    ///
+    /// The HIG's arrangement-view guidance is the model here ("a layout that
+    /// places two views side by side translates directly to a split
+    /// arrangement"), but `ArrangementView` itself is explicitly documented as
+    /// unusable inside a scrollable container, and both panes here scroll. So
+    /// this is a plain split of two independently-scrolling columns, which is
+    /// the same result with predictable layout behaviour.
+    /// Permanent on a wide display for a ward — not a mode you toggle into.
+    /// The inner display has room for the gallery AND the dossier, so showing
+    /// one at a time wastes most of it.
+    private var isSplitLayout: Bool { dog.isWard && containerSize.width >= DoggoAdaptive.wideWidth }
+
+    // No `mosaicWidth`. Every computed value for it disagreed with the width
+    // the column actually had, and any mismatch makes the grid narrower than
+    // its column and CENTRES it — the stray margin that kept reappearing
+    // either side of the photos. Outside the split the mosaic just fills its
+    // column; inside it, the pane width is passed explicitly.
+
+    private var panelMaxWidth: CGFloat {
+        let available = containerSize.width > 0 ? containerSize.width : DoggoAdaptive.actionBarMaxWidth
+        let leading = fold.leadingRegionWidth(inTotalWidth: available)
+        return min(DoggoAdaptive.actionBarMaxWidth, leading) - 2 * screenInset
+    }
+
+    /// The viewfinder: always 9:16, always inset from every edge, always
+    /// anchored to the camera button it grew out of. `containerSize` already
+    /// excludes the vertical bar, so it keeps clear of it with no
+    /// pose-specific arithmetic.
+    private var viewfinder: CGSize {
+        DoggoAdaptive.viewfinderSize(in: containerSize, inset: screenInset)
+    }
+
     private var photos: [DogPhoto] { dog.sortedPhotos }
     private var wardCount: Int {
         catches.filter { $0.isWard && !$0.receivedViaHandover }.count
@@ -84,8 +185,23 @@ struct DogGalleryView: View {
     private var careAnimation: Animation { .spring(response: 0.55, dampingFraction: 0.86, blendDuration: 0) }
 
     var body: some View {
+        // A GeometryReader, NOT an `.onGeometryChange` on the ZStack.
+        //
+        // Measuring the stack and then sizing things inside it from that
+        // measurement is a feedback loop — the hero, the mosaic and the camera
+        // panel all take their width from it, and their own width demands feed
+        // straight back into it. That pinned the layout engine at 100% CPU and
+        // hung the app the moment this screen opened. A GeometryReader's size
+        // is fixed by its PARENT, so nothing inside can grow it.
+        // Same fix, same reason, as CollectionView.
+        GeometryReader { geo in
         ZStack(alignment: .bottom) {
-            DoggoColor.cream.ignoresSafeArea()
+            DoggoColor.cream
+                .ignoresSafeArea()
+                // Probe rides the fixed background: reading it from the root
+                // let the bars' own layout feed back into the measurement.
+                .onBarEdgeChange { barEdge = $0 }
+
 
             // Only the scrolling content bleeds under the status bar (so the
             // hero runs full height). The bars stay INSIDE the safe area —
@@ -93,7 +209,13 @@ struct DogGalleryView: View {
             // what left every floating control jammed against the screen
             // edge and forced a magic .padding(.top, 60) to compensate.
             scrollContent
-                .ignoresSafeArea(edges: .top)
+                // The hero is full-bleed media, so it bleeds past the safe
+                // area on EVERY edge — not just .top. On iPhone Duo the bars
+                // sit on the SIDE, so bleeding only the top left a cream
+                // gutter down the trailing edge with the status bar floating
+                // in it. The bars below stay inside the safe area, which is
+                // what keeps the controls reachable.
+                .ignoresSafeArea()
                 .blur(radius: surface == .camera ? 6 : 0)
                 .allowsHitTesting(surface == .gallery)
 
@@ -107,23 +229,20 @@ struct DogGalleryView: View {
                     .onTapGesture { closeCamera() }
             }
 
-            // Both bars are REMOVED while the camera is up, not just hidden.
-            // Hiding the bottom bar with `.opacity(0)` left the camera button
-            // in the hierarchy, so it and the camera panel were both live
-            // `matchedGeometryEffect` sources for "gallerySurface" at once —
-            // SwiftUI logged `AttributeGraph: cycle detected` on a loop and
-            // simply stopped rendering the panel (the state was correct the
-            // whole time; the view graph was broken). CollectionView has
-            // always removed its pill for exactly this reason.
+            // The camera button is a floating bottom-leading control on EVERY
+            // device — it is the source of the camera morph, and a toolbar is
+            // a separate hosting context that geometry cannot animate across.
+            // Removed entirely while the camera is up — never just hidden —
+            // because leaving a second live `matchedGeometryEffect` source for
+            // "gallerySurface" in the hierarchy is what broke this screen once
+            // already (decision #27).
             ZStack {
                 if surface == .gallery {
-                    topBar.frame(maxHeight: .infinity, alignment: .top)
-                }
-            }
-
-            ZStack {
-                if surface == .gallery {
-                    bottomBar
+                    if barEdge.isVertical {
+                        barColumnControls
+                    } else {
+                        bottomBar
+                    }
                 }
             }
 
@@ -133,17 +252,56 @@ struct DogGalleryView: View {
             ZStack {
                 if surface == .camera {
                     cameraPanel
-                        // Same inset as the bottom bar, so the panel's edges
-                        // line up with the camera button it morphs out of
-                        // rather than running wider than it.
+                        .frame(width: viewfinder.width, height: viewfinder.height)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: barEdge.isVertical ? .bottomTrailing : .bottomLeading)
                         .padding(.horizontal, screenInset)
-                        .padding(.bottom, DoggoSpacing.lg)
+                        .padding(.bottom, bottomBarInset)
+                }
+            }
+            // Shares the camera button's frame, so the panel's bottom edge
+            // lines up with the button it grew out of.
+            .ignoresSafeArea(.container, edges: bottomBarSafeAreaEdges)
+        }
+        .frame(width: geo.size.width, height: geo.size.height)
+        .onAppear {
+            containerSize = geo.size
+            hInsets = (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
+        }
+        .onChange(of: geo.size) { _, newValue in
+            containerSize = newValue
+            hInsets = (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
+        }
+        .onFoldChange { fold = $0 }
+        .toast(message: $toastMessage)
+        .navigationBarBackButtonHidden(true)
+        // A REAL toolbar, so the system places these in iPhone Duo's vertical
+        // bar instead of us floating them beside it. The bar's background is
+        // hidden so the hero still reads as full-bleed underneath it.
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
+                    .tint(DoggoColor.marigold)
+            }
+            ToolbarItem(placement: .topBarTrailing) { galleryOverflowMenu.tint(DoggoColor.marigold) }
+            ToolbarItem(placement: .topBarTrailing) { addPhotosButton.tint(DoggoColor.marigold) }
+            ToolbarItem(placement: .topBarTrailing) { posterButton.tint(DoggoColor.marigold) }
+            // On iPhone Duo the camera and the care action join the vertical
+            // bar too, as symbol-only items (the HIG keeps TEXT-bearing items
+            // horizontal, so these drop their labels here and keep them only
+            // for the overflow menu and VoiceOver). On a conventional iPhone
+            // they stay the floating bottom bar they have always been.
+            if let phone = dog.assignedClinicPhone, let url = telURL(phone) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { UIApplication.shared.open(url) } label: {
+                        Label("Call clinic", systemImage: "phone.fill")
+                    }
+                    .tint(DoggoColor.callGreen)
                 }
             }
         }
-        .toast(message: $toastMessage)
-        .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showPledgeSheet) {
             GuardianPledgeSheet(dog: dog, wardCount: wardCount) {
                 toastMessage = "You're now \(dog.name)'s Guardian \u{2713}"
@@ -181,42 +339,153 @@ struct DogGalleryView: View {
             guard !items.isEmpty else { return }
             Task { await importPhotos(items) }
         }
+        }
     }
 
     // MARK: - Scrolling content
 
+    @ViewBuilder
     private var scrollContent: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                GalleryHeroView(dog: dog, contentInset: screenInset)
-                    .frame(height: 430)
+        if isSplitLayout {
+            HStack(spacing: 0) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        heroView
+                        mosaic
+                            .frame(width: galleryPaneWidth)
+                            .padding(.top, 3)
+                    }
+                    // The clip rides the SCROLLING content, so only the top
+                    // corners are ever on screen — the panel reads as a
+                    // rounded top that carries on downward, and the bottom
+                    // corners sit far below the last photo.
+                    .clipShape(galleryPanelInsetShape)
+                    .padding(.top, galleryPanelInset)
+                    .padding(.leading, galleryPanelInset)
+                    .padding(.bottom, 120)
+                }
+                .scrollIndicators(.hidden)
+                .frame(width: leftPaneWidth)
 
-                if careMode {
+                // The crease. Empty by construction, so no control can land
+                // on it while the device is partially folded.
+                if foldGap > 0 {
+                    Color.clear.frame(width: foldGap)
+                }
+
+                ScrollView {
                     GuardianDossierView(dog: dog) { toastMessage = $0 }
-                        // Same leading/trailing inset as the hero name and the
-                        // floating bars, so the dossier sections line up with
-                        // the rest of the screen's margin rather than sitting
-                        // tighter to the edge.
                         .padding(.horizontal, screenInset)
                         .padding(.vertical, DoggoSpacing.lg)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .offset(y: 28)),
-                            removal: .opacity
-                        ))
-                } else {
-                    // Butted straight against the hero — no gap, matching the
-                    // reference where the mosaic reads as continuing the
-                    // image rather than sitting in its own section.
-                    mosaic
+                        .padding(.bottom, 120)
                 }
+                .scrollIndicators(.hidden)
+                .frame(width: rightPaneWidth)
             }
-            .padding(.bottom, 120)
+            .transition(.opacity)
+        } else {
+            ScrollView {
+                VStack(spacing: 0) {
+                    heroView
+
+                    if careMode {
+                        GuardianDossierView(dog: dog) { toastMessage = $0 }
+                            // Same leading/trailing inset as the hero name and
+                            // the floating bar.
+                            .padding(.horizontal, screenInset)
+                            .padding(.vertical, DoggoSpacing.lg)
+                            .safeAreaPadding(.horizontal)
+                            .doggoReadableWidth()
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 28)),
+                                removal: .opacity
+                            ))
+                    } else {
+                        // Butted straight against the hero — no gap, matching
+                        // the reference where the mosaic reads as continuing
+                        // the image rather than sitting in its own section.
+                        mosaic
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 3)
+                    }
+                }
+                .padding(.bottom, 120)
+            }
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
+    }
+
+    /// The left pane's width.
+    ///
+    /// When the device is partially folded this is the fold's leading edge, so
+    /// the two panes land either side of the crease and NOTHING interactive
+    /// sits on it — the HIG's "keep interactive elements out of the fold".
+    /// Flat, it's a straight half.
+    ///
+    /// No `railWidth` subtraction here: `containerSize` comes from a
+    /// GeometryReader INSIDE the safe area, which already excludes the
+    /// vertical bar. Subtracting it again is what left a wide dead strip
+    /// between the dossier and the bar.
+    private var leftPaneWidth: CGFloat {
+        if let fold = fold.divisionFrame, fold.minX > 0 { return fold.minX }
+        return max(containerSize.width / 2, 0)
+    }
+
+    /// The crease itself — zero when the device is flat.
+    private var foldGap: CGFloat { fold.divisionFrame?.width ?? 0 }
+
+    private var rightPaneWidth: CGFloat {
+        max(containerSize.width - leftPaneWidth - foldGap, 0)
+    }
+
+    /// Kept for the mosaic's column count, which only needs a rough pane size.
+    private var splitPaneWidth: CGFloat { leftPaneWidth }
+
+    /// Inside the split layout the photos stop being edge-to-edge media and
+    /// become an inset rounded panel, so the two columns read as a matched
+    /// pair rather than one bled image butted against one padded list.
+    ///
+    /// Same value as the dossier's own top padding on the other side of the
+    /// fold, and the same on the leading edge — the screen's outer margin is
+    /// one number, not two. Nothing on the trailing edge: the fold already
+    /// separates the columns there, so an inset would only narrow the photos.
+    private var galleryPanelInset: CGFloat { DoggoSpacing.lg }
+
+    /// The photo panel's own width: the pane, less that one leading inset.
+    ///
+    /// An explicit width is only safe because the pane width is authoritative
+    /// here (it comes from the fold, or from half the container) — outside the
+    /// split both the hero and the mosaic still simply fill their column.
+    private var galleryPaneWidth: CGFloat {
+        max(leftPaneWidth - galleryPanelInset, 0)
+    }
+
+    /// Concentric with the display's own corners, like the camera panel.
+    /// Carries an explicit minimum for the same reason that one does: with no
+    /// concentric container to resolve against, a bare `ConcentricRectangle()`
+    /// resolves to zero and renders square.
+    private var galleryPanelInsetShape: ConcentricRectangle {
+        ConcentricRectangle(corners: .concentric(minimum: .fixed(28)))
+    }
+
+    private var heroView: some View {
+        GalleryHeroView(dog: dog,
+                        contentInset: screenInset,
+                        // nil outside the split: fill the column, then bleed
+                        // past the safe area with the negative padding below.
+                        // A computed width here disagreed with the column's
+                        // real width and shifted the whole hero sideways.
+                        width: isSplitLayout ? galleryPaneWidth : nil,
+                        height: heroHeight)
+            // Full-width mode draws edge to edge but measures as the container
+            // width, so it can't shift the rest of the screen. In split mode
+            // the pane already has an explicit width, so no bleed.
+            .padding(.leading, isSplitLayout ? 0 : -hInsets.leading)
+            .padding(.trailing, isSplitLayout ? 0 : -hInsets.trailing)
     }
 
     private var mosaic: some View {
-        MosaicLayout(columns: 3, spacing: 3) {
+        MosaicLayout(columns: mosaicColumns, spacing: 3) {
             ForEach(Array(photos.enumerated()), id: \.element.id) { index, photo in
                 mosaicTile(photo, index: index)
             }
@@ -250,85 +519,46 @@ struct DogGalleryView: View {
         )
     }
 
-    // MARK: - Top bar
+    // MARK: - Toolbar content
+    //
+    // Plain labels, no `.glassCircleChrome()`: a native toolbar already gives
+    // each item its own glass circle, and stacking ours on top renders two
+    // overlapping circles (decision #14's bug, relearned).
 
-    private var topBar: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left")
-                    .foregroundStyle(DoggoColor.marigold)
-                    .glassCircleChrome(size: 44)
+    private var galleryOverflowMenu: some View {
+        Menu {
+            Button("Rename", systemImage: "pencil") {
+                renameText = dog.name
+                showRename = true
             }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Menu {
-                Button("Rename", systemImage: "pencil") {
-                    renameText = dog.name
-                    showRename = true
-                }
-                Button("Edit breed", systemImage: "pencil") {
-                    editBreedText = dog.breedLabel
-                    showEditBreed = true
-                }
-                // Lifecycle actions are Guardian-only and only meaningful
-                // while the ward is still active — same rule CardDetailView's
-                // overflow menu has always used.
-                if dog.isWard && dog.wardStatus == .active {
-                    Divider()
-                    Button("Adopted", systemImage: "heart.fill") { archiveWard(as: .adopted) }
-                    Button("Passed away", systemImage: "leaf.fill") { archiveWard(as: .passed) }
-                    Button("Lost contact", systemImage: "questionmark.circle") { archiveWard(as: .lostContact) }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(DoggoColor.marigold)
-                    .glassCircleChrome(size: 44)
+            Button("Edit breed", systemImage: "pencil") {
+                editBreedText = dog.breedLabel
+                showEditBreed = true
             }
-
-            // The gallery's "+" entry point (spec) — a Guardian adds photos
-            // to a dog any time, not just at the original catch. Sits with
-            // the other top-bar controls rather than floating over the grid.
-            PhotosPicker(selection: $photosPickerItems, maxSelectionCount: nil, matching: .images) {
-                Group {
-                    if isImporting {
-                        ProgressView().tint(DoggoColor.marigold)
-                    } else {
-                        Image(systemName: "plus")
-                    }
-                }
-                .foregroundStyle(DoggoColor.marigold)
-                .glassCircleChrome(size: 44)
+            // Lifecycle actions are Guardian-only and only meaningful while
+            // the ward is still active.
+            if dog.isWard && dog.wardStatus == .active {
+                Divider()
+                Button("Adopted", systemImage: "heart.fill") { archiveWard(as: .adopted) }
+                Button("Passed away", systemImage: "leaf.fill") { archiveWard(as: .passed) }
+                Button("Lost contact", systemImage: "questionmark.circle") { archiveWard(as: .lostContact) }
             }
-            .disabled(isImporting)
-            .padding(.leading, DoggoSpacing.sm)
+        } label: {
+            // The ellipsis stays reserved for overflow, per the HIG.
+            Label("More", systemImage: "ellipsis")
+        }
+    }
 
-            // One-tap call to the assigned clinic. Shown only when there IS
-            // one — a call button that can't call is exactly the dead
-            // affordance this project keeps refusing to ship.
-            if let phone = dog.assignedClinicPhone, let url = telURL(phone) {
-                Button { UIApplication.shared.open(url) } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "phone.fill")
-                        Text("Clinic")
-                    }
-                    .font(DoggoTextStyle.bodySemibold)
-                    .foregroundStyle(DoggoColor.callGreen)
-                    .padding(.horizontal, DoggoSpacing.md)
-                    .frame(height: 44)
-                    .glassEffect(.regular, in: .capsule)
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, DoggoSpacing.sm)
+    /// A Guardian adds photos to a dog any time, not just at the catch.
+    private var addPhotosButton: some View {
+        PhotosPicker(selection: $photosPickerItems, maxSelectionCount: nil, matching: .images) {
+            if isImporting {
+                ProgressView()
+            } else {
+                Label("Add photos", systemImage: "plus")
             }
         }
-        // Floating chrome sitting over full-bleed imagery needs a wider inset
-        // than content inside a padded container does — at 16 these circles
-        // read as stuck to the screen edge, especially against the display's
-        // corner radius.
-        .padding(.horizontal, screenInset)
-        .padding(.top, DoggoSpacing.sm)
+        .disabled(isImporting)
     }
 
     private func telURL(_ phone: String) -> URL? {
@@ -338,48 +568,123 @@ struct DogGalleryView: View {
 
     // MARK: - Bottom bar
 
-    private var bottomBar: some View {
-        GlassEffectContainer {
-            HStack(spacing: DoggoSpacing.md) {
-                if careMode {
-                    // The stack the photos flew into — tapping it reverses
-                    // the whole transition.
-                    photoStack
-                } else {
-                    cameraButton
-                }
+    /// The two primary controls where iPhone Duo puts its vertical bar: the
+    /// care action, and the camera below it, each its own circle with a real
+    /// gap between them rather than one clubbed-together control.
+    ///
+    /// Floating rather than `ToolbarItem`s, deliberately. The system would
+    /// happily stack them at the foot of its bar, but a toolbar is a separate
+    /// hosting context and `matchedGeometryEffect` cannot animate across one —
+    /// as a toolbar item the camera could never grow into the viewfinder. This
+    /// sits in the same column, on the same margins, and keeps the morph.
+    private var barColumnControls: some View {
+        VStack(spacing: DoggoSpacing.md) {
+            careCircleButton
+            if careMode { photoStack } else { cameraButton }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.trailing, bottomBarInset)
+        .padding(.bottom, bottomBarInset)
+        .ignoresSafeArea(.container, edges: .bottom)
+        // Slides the column across the strip the system's bar occupies, so it
+        // lines up under the Map and Care buttons instead of beside them. An
+        // offset, never `.ignoresSafeArea(.trailing)`, which would resize this
+        // layer and shift every other layer on the screen (see CollectionView).
+        .offset(x: hInsets.trailing)
+    }
 
+    /// The circular form of the care action, for the vertical-bar column.
+    private var careCircleButton: some View {
+        Button(action: careAction) {
+            Image(systemName: careGlyph)
+                .foregroundStyle(DoggoColor.marigold)
+                .glassCircleChrome(size: 58)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(careTitle)
+    }
+
+    /// The bar's contents, kept as their own property. Inlined into the
+    /// modifier chain below, the whole expression stopped type-checking within
+    /// the compiler's budget.
+    @ViewBuilder
+    private var bottomBarContent: some View {
+        HStack(spacing: DoggoSpacing.md) {
+            // The photo stack is the Care transition's landing target, so it
+            // has to stay beside the button that reverses it — and it is the
+            // only way back out of Care mode, on every device.
+            //
+            // The camera button stays a floating control rather than a toolbar
+            // item: it carries the camera morph's `matchedGeometryEffect`
+            // anchor, and a toolbar is a separate hosting context that geometry
+            // can't animate across (the same reason the Gotcha card can't live
+            // in a sheet, decision #5).
+            if careMode {
+                photoStack
+            } else {
+                cameraButton
+            }
+
+            // On iPhone Duo the care action is a real ToolbarItem in the
+            // vertical bar, so showing it here too would double it up.
+            if !barEdge.isVertical {
                 centerButton
-
-                // The bottom-right slot makes a shareable poster (Missing /
-                // Found / Adopt) for any dog. For a ward it's a menu that also
-                // offers the Guardian-only Shelter Pass; a non-ward goes
-                // straight to the poster.
-                if dog.isWard {
-                    Menu {
-                        Button { openPoster() } label: { Label("Make poster", systemImage: "photo.artframe") }
-                        Button { showShelterPass = true } label: { Label("Make shelter pass", systemImage: "doc.text.fill") }
-                    } label: {
-                        Image(systemName: "photo.artframe")
-                            .foregroundStyle(DoggoColor.marigold)
-                            .glassCircleChrome(size: 58)
-                    }
-                    .accessibilityLabel("Make poster or shelter pass")
-                } else {
-                    Button { openPoster() } label: {
-                        Image(systemName: "photo.artframe")
-                            .foregroundStyle(DoggoColor.marigold)
-                            .glassCircleChrome(size: 58)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Make poster")
-                }
             }
         }
-        // Matches the top bar's inset so the two rows of floating controls
-        // line up on the same margin.
-        .padding(.horizontal, screenInset)
-        .padding(.bottom, DoggoSpacing.lg)
+    }
+
+    private var bottomBar: some View {
+        GlassEffectContainer { bottomBarContent }
+            // Capped and leading-aligned for the same reason CollectionView's
+            // action bar is: on the inner display an uncapped Care Mode pill
+            // grows to ~900pt and straddles the fold. No-op at phone width.
+            .frame(maxWidth: panelMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Matches the top bar's inset so the two rows of floating controls
+            // line up on the same margin.
+            .padding(.horizontal, screenInset)
+            .padding(.bottom, bottomBarInset)
+            .ignoresSafeArea(.container, edges: bottomBarSafeAreaEdges)
+    }
+
+    /// Where the bottom controls sit, measured from whichever edge is right
+    /// for what's in them.
+    ///
+    /// With the labelled Care pill present the bar spans the width, so it has
+    /// to clear the home indicator and stays inside the safe area. On iPhone
+    /// Duo the pill moves into the vertical bar and all that's left is the
+    /// camera button in the corner — far from the indicator, and holding it
+    /// above the safe-area line there left it floating visibly higher than the
+    /// system's own control at the foot of the vertical bar. So it drops to
+    /// the true screen edge and takes the same margin it has on its leading
+    /// side, which puts the two corners on matching insets.
+    /// Explicitly typed, not an inline ternary at the call sites: `[]` on its
+    /// own gives the type-checker nothing to work with, and inside these
+    /// view-builder chains it blew the expression's time budget outright.
+    private var bottomBarSafeAreaEdges: Edge.Set {
+        barEdge.isVertical ? .bottom : []
+    }
+
+    private var bottomBarInset: CGFloat {
+        barEdge.isVertical ? DoggoSpacing.xl : DoggoSpacing.lg
+    }
+
+    /// For a ward it's a menu that also offers the Guardian-only Shelter
+    /// Pass; a non-ward goes straight to the poster.
+    @ViewBuilder
+    private var posterButton: some View {
+        if dog.isWard {
+            Menu {
+                Button { openPoster() } label: { Label("Make poster", systemImage: "photo.artframe") }
+                Button { showShelterPass = true } label: { Label("Make shelter pass", systemImage: "doc.text.fill") }
+            } label: {
+                Label("Make poster or shelter pass", systemImage: "photo.artframe")
+            }
+        } else {
+            Button { openPoster() } label: {
+                Label("Make poster", systemImage: "photo.artframe")
+            }
+        }
     }
 
     /// Visually identical to the Share button on the other side — same glass
@@ -409,7 +714,8 @@ struct DogGalleryView: View {
         }
         .buttonStyle(.plain)
         .background(
-            Color.clear.matchedGeometryEffect(id: "gallerySurface", in: morphNamespace)
+            Color.clear
+                .matchedGeometryEffect(id: "gallerySurface", in: morphNamespace)
         )
     }
 
@@ -440,44 +746,62 @@ struct DogGalleryView: View {
         .accessibilityLabel("Back to photos")
     }
 
+    // One definition of the care action — what it does, what it's called, what
+    // it looks like — shared by the labelled pill and the circle, so the two
+    // forms can't drift apart.
+
+    private var careTitle: String {
+        if isSplitLayout || careMode { "Log Interaction" }
+        else if dog.isWard { "Care" }
+        else { "Care Mode" }
+    }
+
+    private var careGlyph: String {
+        if isSplitLayout || careMode { "checkmark.circle.fill" }
+        else if dog.isWard { "heart.text.square.fill" }
+        else { "pawprint.fill" }
+    }
+
+    private func careAction() {
+        if isSplitLayout || careMode { showLogSheet = true }
+        else if dog.isWard { setCareMode(true) }
+        else { showPledgeSheet = true }
+    }
+
     /// Care Mode → Care → Log Interaction, depending on where this dog is.
-    @ViewBuilder
     private var centerButton: some View {
-        if careMode {
-            PillButton(title: "Log Interaction", systemImage: "checkmark.circle.fill") {
-                showLogSheet = true
-            }
-        } else if dog.isWard {
-            PillButton(title: "Care", systemImage: "heart.text.square.fill") {
-                setCareMode(true)
-            }
-        } else {
-            PillButton(title: "Care Mode", systemImage: "pawprint.fill") {
-                showPledgeSheet = true
-            }
-        }
+        PillButton(title: careTitle, systemImage: careGlyph, action: careAction)
     }
 
     // MARK: - Camera panel
 
     private var cameraPanel: some View {
         ZStack {
+            // A SOURCE, not a follower. As `isSource: false` this panel was
+            // waiting to adopt the camera button's geometry — but the bottom
+            // controls are removed from the hierarchy the moment the camera
+            // opens, so the source vanished in the same transaction and the
+            // panel simply appeared at its own frame with no morph at all.
+            // Two sources under one id, in branches that are never both on
+            // screen, is the pattern the Pack screen's pill uses: SwiftUI
+            // interpolates from the outgoing one to the incoming one.
             Color.black
-                .clipShape(RoundedRectangle(cornerRadius: 32))
+                .clipShape(galleryPanelShape)
                 .matchedGeometryEffect(id: "gallerySurface", in: morphNamespace)
 
-            CameraView(
-                onClose: { closeCamera() },
-                galleryDog: dog,
-                onAddedToGallery: {
-                    closeCamera()
-                    toastMessage = "Photo added to \(dog.name)'s gallery \u{2713}"
-                }
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 32))
-            .transition(.opacity)
+            if showCameraFeed {
+                CameraView(
+                    onClose: { closeCamera() },
+                    galleryDog: dog,
+                    onAddedToGallery: {
+                        closeCamera()
+                        toastMessage = "Photo added to \(dog.name)'s gallery \u{2713}"
+                    }
+                )
+                .clipShape(galleryPanelShape)
+                .transition(.opacity)
+            }
         }
-        .frame(height: UIScreen.main.bounds.height * 0.62)
         .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 
@@ -485,6 +809,12 @@ struct DogGalleryView: View {
 
     private func openCamera() {
         withAnimation(morphAnimation) { surface = .camera }
+        // Into the tail of the spring: the panel grows, then the feed fades up
+        // on top of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+            guard surface == .camera else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { showCameraFeed = true }
+        }
     }
 
     /// Default the poster's purpose from context: a ward you look after most
@@ -496,6 +826,7 @@ struct DogGalleryView: View {
     }
 
     private func closeCamera() {
+        showCameraFeed = false
         withAnimation(morphAnimation) { surface = .gallery }
     }
 

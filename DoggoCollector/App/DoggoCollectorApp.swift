@@ -59,14 +59,17 @@ struct DoggoCollectorApp: App {
                 // the concentric container IS the display. A background reader
                 // so it never interferes with any view's layout/morphs.
                 .background {
-                    GeometryReader { geo in
-                        Color.clear.onAppear {
-                            if displayMetrics.displayCornerRadius == nil {
-                                displayMetrics.displayCornerRadius = geo.concentricCornerRadii?.bottomLeading
-                            }
+                    // Re-read on every change, not once on appear: iPhone Duo
+                    // has TWO displays with different corner radii, and the
+                    // app moves between them as the device folds. A value
+                    // cached at launch is simply wrong on the other display.
+                    Color.clear
+                        .onGeometryChange(for: CGFloat?.self) { geo in
+                            geo.concentricCornerRadii?.bottomLeading
+                        } action: { radius in
+                            displayMetrics.displayCornerRadius = radius
                         }
-                    }
-                    .ignoresSafeArea()
+                        .ignoresSafeArea()
                 }
                 // The app has no designed dark theme anywhere — every
                 // DoggoColor value is a hardcoded light-mode hex. Without

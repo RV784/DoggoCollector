@@ -18,8 +18,6 @@ struct ProfileView: View {
             DoggoColor.cream.ignoresSafeArea()
 
             VStack(spacing: DoggoSpacing.xl) {
-                topBar
-
                 ScoutMascot(expression: .idle, size: 100)
 
                 Text(authProvider.currentUsername ?? "friend")
@@ -47,20 +45,27 @@ struct ProfileView: View {
                 Spacer()
             }
             .padding(DoggoSpacing.lg)
+            .doggoReadableWidth()
         }
-        .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(for: SettingsDestination.self) { _ in SettingsView() }
-    }
-
-    private var topBar: some View {
-        HStack {
-            Button(action: { dismiss() }) {
-                Image(systemName: "chevron.left")
-                    .foregroundStyle(DoggoColor.ink)
-                    .glassCircleChrome(size: 44)
+        // A REAL toolbar, not a hand-drawn bar. This is what lets the back
+        // button move to the vertical side bar on iPhone Duo along with the
+        // rest of the app's navigation — Care, Settings, Past Wards and Card
+        // Detail already do this, and Profile sitting between them with a
+        // top-left button was the one inconsistency in the chain.
+        //
+        // No .glassCircleChrome() on toolbar content: the native bar supplies
+        // its own glass circle per item (decision #14's overlapping-circles bug).
+        .navigationBarBackButtonHidden(true)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: { dismiss() }) {
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
+                        .foregroundStyle(DoggoColor.marigold)
+                }
             }
-            Spacer()
         }
+        .navigationDestination(for: SettingsDestination.self) { _ in SettingsView() }
     }
 }
 

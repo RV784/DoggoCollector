@@ -34,6 +34,45 @@ struct CatchCelebrationView: View {
     /// decision #16's ambient-shapes-vs-morph-transaction fix.
     @State private var showLiveMovie = false
 
+    /// The space this screen actually got. The card is sized from it rather
+    /// than simply filling the width: on a short display (the Duo's outer
+    /// display is only 678pt tall) a full-width square-photo card plus its
+    /// caption is taller than the screen, so the card ran under the pinned
+    /// buttons. Sizing it against the available HEIGHT keeps the whole
+    /// celebration on one screen at every size. At phone width the width cap
+    /// still wins, so a regular iPhone is unchanged.
+    @State private var containerSize: CGSize = .zero
+    /// Measured, because guessing it is what made this wrong the first time:
+    /// the header (Scout, "Gotcha!", the name and the two captions) is the
+    /// same height at every display size, so on a short display it eats a
+    /// fixed ~270pt and only the card can give.
+    /// Just the text block; the mascot above it is a known fixed size, folded
+    /// in via `mascotBlock` below.
+    @State private var captionBlockHeight: CGFloat = 0
+
+    /// The card's width, chosen so the whole celebration fits the display.
+    ///
+    /// A `DoggoCardView` is a square photo plus a roughly fixed caption block,
+    /// so its height is about `width + captionBlock`. Solving that against the
+    /// space left under the header (and above the pinned buttons) is what
+    /// keeps the dog's name from hiding behind "Add to pack" — which is
+    /// exactly what happened on the Duo's 678pt-tall outer display.
+    ///
+    /// On a normal iPhone the width cap still wins, so this is inert there.
+    private var cardWidth: CGFloat {
+        let byWidth = containerSize.width - 2 * DoggoSpacing.xl
+        guard containerSize.height > 0, captionBlockHeight > 0, byWidth > 0 else { return .infinity }
+        // Scout (100) + the stack spacing below it + the scroll's top padding.
+        let mascotBlock = 100 + DoggoSpacing.lg + DoggoSpacing.xxl
+        let headerHeight = captionBlockHeight + mascotBlock
+        let cardCaption: CGFloat = 100    // the card's own name + traits + padding
+        let buttonsReserve: CGFloat = 140 // the pinned CTA pair, plus breathing room
+        let byHeight = containerSize.height - headerHeight - buttonsReserve - cardCaption
+        // Never shrink past the point of being a postage stamp; a little
+        // scrolling is better than an unreadable card.
+        return min(byWidth, max(byHeight, 200))
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             DoggoColor.launchGradient.ignoresSafeArea()
@@ -94,6 +133,7 @@ struct CatchCelebrationView: View {
                         .padding(.horizontal, DoggoSpacing.xxl)
                     }
                     .transition(.opacity)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { captionBlockHeight = $0 }
 
                     DoggoCardView(
                         image: PhotoDecoder.image(from: dog.coverImageData, size: .card, cacheKey: dog.coverCacheKey),
@@ -104,6 +144,7 @@ struct CatchCelebrationView: View {
                         placeholderSeed: dog.id.hashValue,
                         slides: showLiveMovie ? dog.gallerySlides(tier: .full) : []
                     )
+                    .frame(maxWidth: cardWidth)
                     .matchedGeometryEffect(id: "catchSurface", in: morphNamespace)
                     .rotationEffect(.degrees(-3))
                     .padding(.horizontal, DoggoSpacing.xl)
@@ -119,9 +160,11 @@ struct CatchCelebrationView: View {
             }
             .padding(.horizontal, DoggoSpacing.xl)
             .padding(.bottom, DoggoSpacing.xl)
+            .doggoReadableWidth(DoggoAdaptive.actionBarMaxWidth)
             .contentShape(Rectangle())
             .zIndex(1)
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { containerSize = $0 }
         .task {
             try? await Task.sleep(for: .milliseconds(600))
             showLiveMovie = true

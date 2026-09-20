@@ -106,6 +106,7 @@ struct TodaysCareView: View {
                         }
                     }
                     .padding(DoggoSpacing.lg)
+                    .doggoReadableWidth()
                 }
             }
         }
@@ -116,7 +117,8 @@ struct TodaysCareView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: { dismiss() }) {
-                    Image(systemName: "chevron.left")
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.iconOnly)
                         .foregroundStyle(DoggoColor.ink)
                 }
             }
