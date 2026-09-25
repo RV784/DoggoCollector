@@ -164,7 +164,7 @@ struct DogGalleryView: View {
     private var panelMaxWidth: CGFloat {
         let available = containerSize.width > 0 ? containerSize.width : DoggoAdaptive.actionBarMaxWidth
         let leading = fold.leadingRegionWidth(inTotalWidth: available)
-        return min(DoggoAdaptive.actionBarMaxWidth, leading) - 2 * screenInset
+        return min(DoggoAdaptive.actionBarMaxWidth, leading) - 2 * bottomBarInset
     }
 
     /// The viewfinder: always 9:16, always inset from every edge, always
@@ -172,7 +172,7 @@ struct DogGalleryView: View {
     /// excludes the vertical bar, so it keeps clear of it with no
     /// pose-specific arithmetic.
     private var viewfinder: CGSize {
-        DoggoAdaptive.viewfinderSize(in: containerSize, inset: screenInset)
+        DoggoAdaptive.viewfinderSize(in: containerSize, inset: bottomBarInset)
     }
 
     private var photos: [DogPhoto] { dog.sortedPhotos }
@@ -255,7 +255,7 @@ struct DogGalleryView: View {
                         .frame(width: viewfinder.width, height: viewfinder.height)
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
                                alignment: barEdge.isVertical ? .bottomTrailing : .bottomLeading)
-                        .padding(.horizontal, screenInset)
+                        .padding(.horizontal, bottomBarInset)
                         .padding(.bottom, bottomBarInset)
                 }
             }
@@ -273,6 +273,14 @@ struct DogGalleryView: View {
             hInsets = (geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing)
         }
         .onFoldChange { fold = $0 }
+        // Care mode (photos collapsed into the stack) only exists in the
+        // single-column layout. The split already shows the dossier beside
+        // the photos, so arriving there — e.g. unfolding the Duo while in
+        // Care mode — expands the photos back out instead of carrying the
+        // collapsed state into a layout that has no use for it.
+        .onChange(of: isSplitLayout) { _, isSplit in
+            if isSplit && careMode { setCareMode(false) }
+        }
         .toast(message: $toastMessage)
         .navigationBarBackButtonHidden(true)
         // A REAL toolbar, so the system places these in iPhone Duo's vertical
@@ -305,8 +313,11 @@ struct DogGalleryView: View {
         .sheet(isPresented: $showPledgeSheet) {
             GuardianPledgeSheet(dog: dog, wardCount: wardCount) {
                 toastMessage = "You're now \(dog.name)'s Guardian \u{2713}"
-                // Drop straight into the dossier they just unlocked.
-                withAnimation(careAnimation) { careMode = true }
+                // Drop straight into the dossier they just unlocked. In the
+                // split the dossier is already on screen beside the photos.
+                if !isSplitLayout {
+                    withAnimation(careAnimation) { careMode = true }
+                }
             }
         }
         .sheet(isPresented: $showLogSheet) {
@@ -347,7 +358,26 @@ struct DogGalleryView: View {
     @ViewBuilder
     private var scrollContent: some View {
         if isSplitLayout {
+            // Care on the LEADING side, the photos on the TRAILING side: the
+            // photos sit under the vertical bar's gallery controls (add
+            // photo, poster, camera), and the dossier — the thing you read
+            // and act on — lands where reading starts.
             HStack(spacing: 0) {
+                ScrollView {
+                    GuardianDossierView(dog: dog) { toastMessage = $0 }
+                        .padding(.horizontal, screenInset)
+                        .padding(.vertical, DoggoSpacing.lg)
+                        .padding(.bottom, 120)
+                }
+                .scrollIndicators(.hidden)
+                .frame(width: leftPaneWidth)
+
+                // The crease. Empty by construction, so no control can land
+                // on it while the device is partially folded.
+                if foldGap > 0 {
+                    Color.clear.frame(width: foldGap)
+                }
+
                 ScrollView {
                     VStack(spacing: 0) {
                         heroView
@@ -361,26 +391,19 @@ struct DogGalleryView: View {
                     // corners sit far below the last photo.
                     .clipShape(galleryPanelInsetShape)
                     .padding(.top, galleryPanelInset)
-                    .padding(.leading, galleryPanelInset)
+                    .padding(.trailing, galleryPanelInset)
                     .padding(.bottom, 120)
                 }
                 .scrollIndicators(.hidden)
-                .frame(width: leftPaneWidth)
-
-                // The crease. Empty by construction, so no control can land
-                // on it while the device is partially folded.
-                if foldGap > 0 {
-                    Color.clear.frame(width: foldGap)
-                }
-
-                ScrollView {
-                    GuardianDossierView(dog: dog) { toastMessage = $0 }
-                        .padding(.horizontal, screenInset)
-                        .padding(.vertical, DoggoSpacing.lg)
-                        .padding(.bottom, 120)
-                }
-                .scrollIndicators(.hidden)
-                .frame(width: rightPaneWidth)
+                // The photos run on under the vertical bar to the screen's
+                // true trailing edge — the bar's glass controls float over
+                // them, like they do over the hero on the folded display.
+                // Widened frame + matching NEGATIVE padding: the column draws
+                // wider but still MEASURES as `rightPaneWidth`, so it can't
+                // grow the HStack and shove the dossier sideways (decision
+                // #35, rules 6-7).
+                .frame(width: rightPaneWidth + hInsets.trailing)
+                .padding(.trailing, -hInsets.trailing)
             }
             .transition(.opacity)
         } else {
@@ -394,7 +417,14 @@ struct DogGalleryView: View {
                             // the floating bar.
                             .padding(.horizontal, screenInset)
                             .padding(.vertical, DoggoSpacing.lg)
-                            .safeAreaPadding(.horizontal)
+                            // The REAL safe-area insets (0 on a portrait
+                            // iPhone; clears iPhone Duo's side bar). Not
+                            // `.safeAreaPadding(.horizontal)` — with no length
+                            // that adds the system's default padding (~16pt),
+                            // which pushed the dossier ~46pt in while the hero
+                            // name and bottom controls sit at 30.
+                            .padding(.leading, hInsets.leading)
+                            .padding(.trailing, hInsets.trailing)
                             .doggoReadableWidth()
                             .transition(.asymmetric(
                                 insertion: .opacity.combined(with: .offset(y: 28)),
@@ -439,33 +469,34 @@ struct DogGalleryView: View {
     }
 
     /// Kept for the mosaic's column count, which only needs a rough pane size.
-    private var splitPaneWidth: CGFloat { leftPaneWidth }
+    private var splitPaneWidth: CGFloat { galleryPaneWidth }
 
     /// Inside the split layout the photos stop being edge-to-edge media and
     /// become an inset rounded panel, so the two columns read as a matched
     /// pair rather than one bled image butted against one padded list.
     ///
-    /// Same value as the dossier's own top padding on the other side of the
-    /// fold, and the same on the leading edge — the screen's outer margin is
-    /// one number, not two. Nothing on the trailing edge: the fold already
-    /// separates the columns there, so an inset would only narrow the photos.
+    /// The same inset on the top and on the trailing (screen) edge — the
+    /// photos run on under the vertical bar but stop this far short of the
+    /// display edge, matching the dossier's top padding across the fold.
+    /// Nothing on the leading edge: the fold already separates the columns.
     private var galleryPanelInset: CGFloat { DoggoSpacing.lg }
 
-    /// The photo panel's own width: the pane, less that one leading inset.
+    /// The photo panel's own width: the pane plus the strip under the
+    /// vertical bar it bleeds into, less the trailing inset.
     ///
     /// An explicit width is only safe because the pane width is authoritative
     /// here (it comes from the fold, or from half the container) — outside the
     /// split both the hero and the mosaic still simply fill their column.
     private var galleryPaneWidth: CGFloat {
-        max(leftPaneWidth - galleryPanelInset, 0)
+        max(rightPaneWidth + hInsets.trailing - galleryPanelInset, 0)
     }
 
-    /// Concentric with the display's own corners, like the camera panel.
-    /// Carries an explicit minimum for the same reason that one does: with no
-    /// concentric container to resolve against, a bare `ConcentricRectangle()`
-    /// resolves to zero and renders square.
-    private var galleryPanelInsetShape: ConcentricRectangle {
-        ConcentricRectangle(corners: .concentric(minimum: .fixed(28)))
+    /// Top-leading faces the fold (a plain 28); top-trailing meets the
+    /// display's own rounded corner, so it takes the concentric radius — the
+    /// display corner less the top inset — to keep an even gap around it.
+    private var galleryPanelInsetShape: UnevenRoundedRectangle {
+        let outer = max((displayMetrics.displayCornerRadius ?? 0) - galleryPanelInset, 28)
+        return UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: outer, style: .continuous)
     }
 
     private var heroView: some View {
@@ -640,30 +671,23 @@ struct DogGalleryView: View {
             // grows to ~900pt and straddles the fold. No-op at phone width.
             .frame(maxWidth: panelMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // Matches the top bar's inset so the two rows of floating controls
-            // line up on the same margin.
-            .padding(.horizontal, screenInset)
+            // Same margin on the side as on the bottom, measured from the
+            // true screen edges — exactly how the Pack screen's "Catch a
+            // doggo" bar sits.
+            .padding(.horizontal, bottomBarInset)
             .padding(.bottom, bottomBarInset)
             .ignoresSafeArea(.container, edges: bottomBarSafeAreaEdges)
     }
 
-    /// Where the bottom controls sit, measured from whichever edge is right
-    /// for what's in them.
-    ///
-    /// With the labelled Care pill present the bar spans the width, so it has
-    /// to clear the home indicator and stays inside the safe area. On iPhone
-    /// Duo the pill moves into the vertical bar and all that's left is the
-    /// camera button in the corner — far from the indicator, and holding it
-    /// above the safe-area line there left it floating visibly higher than the
-    /// system's own control at the foot of the vertical bar. So it drops to
-    /// the true screen edge and takes the same margin it has on its leading
-    /// side, which puts the two corners on matching insets.
+    /// The bottom controls (and the camera panel they grow into) sit at a
+    /// fixed margin from the TRUE screen edges on every device — the same
+    /// rule as the Pack screen's action bar. Padding above the safe area
+    /// instead stacked the margin on top of the ~34pt home-indicator inset
+    /// and left the Care pill and camera button floating ~50pt up.
     /// Explicitly typed, not an inline ternary at the call sites: `[]` on its
     /// own gives the type-checker nothing to work with, and inside these
     /// view-builder chains it blew the expression's time budget outright.
-    private var bottomBarSafeAreaEdges: Edge.Set {
-        barEdge.isVertical ? .bottom : []
-    }
+    private var bottomBarSafeAreaEdges: Edge.Set { .bottom }
 
     private var bottomBarInset: CGFloat {
         barEdge.isVertical ? DoggoSpacing.xl : DoggoSpacing.lg

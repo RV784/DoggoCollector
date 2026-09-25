@@ -13,7 +13,9 @@ struct DoggoCollectorApp: App {
     // pure-SwiftUI hook on this SDK.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     private let modelContainer: ModelContainer
-    @State private var authProvider: GameCenterAuthProvider
+    @State private var authProvider: AccountAuthProvider
+    @State private var sync = SupabaseSync.shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var shareCoordinator = CloudKitShareCoordinator.shared
     // Constructed at launch so its Transaction.updates listener is alive
     // from the start (refunds/Ask-to-Buy approvals can arrive any time),
@@ -42,18 +44,24 @@ struct DoggoCollectorApp: App {
         } catch {
             fatalError("Failed to create ModelContainer: \(error)")
         }
-        // Game Center identity wrapping the local username flow (decision:
-        // GC alias wins when authenticated; typed-username onboarding is
-        // the fallback, not the front door).
-        _authProvider = State(initialValue: GameCenterAuthProvider(
-            local: UsernameAuthProvider(modelContext: modelContainer.mainContext)))
+        // A Supabase account (Apple/Google) in front of the local username.
+        let auth = AccountAuthProvider(local: UsernameAuthProvider(modelContext: modelContainer.mainContext))
+        _authProvider = State(initialValue: auth)
+        // Backs up everything except dog pictures once the user is signed in.
+        SupabaseSync.shared.start(container: modelContainer, auth: auth)
     }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(authProvider)
+                .environment(sync)
                 .environment(entitlements)
+                // Upload on sign-in and whenever the app comes or goes.
+                .task(id: authProvider.userID) { await sync.syncNow() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase != .inactive { sync.schedule(after: .milliseconds(500)) }
+                }
                 .environment(displayMetrics)
                 // Resolve the display's corner radius at the window root, where
                 // the concentric container IS the display. A background reader

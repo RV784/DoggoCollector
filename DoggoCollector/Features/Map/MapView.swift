@@ -26,11 +26,14 @@ private enum MapMode: String, CaseIterable, Hashable {
 
 struct MapView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
     @Query private var catches: [CaughtDog]
 
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var selectedDog: CaughtDog?
+    @State private var fold: DoggoFold = .none
+    @State private var hinge: DoggoHingeStatus = .unknown
+    @State private var mapWidth: CGFloat = 0
     @State private var selectedLocality: CommunityLocalityStat?
     @State private var mapMode: MapMode = .mine
     @State private var locationProvider = LocationProvider()
@@ -76,25 +79,22 @@ struct MapView: View {
             }
             .ignoresSafeArea()
 
-            GlassEffectContainer {
+            // The segmented control + caption — in the right half while the
+            // Duo is partially folded. A GeometryReader so the right half is
+            // measured from the space this overlay actually has (inside the
+            // safe area and clear of the Duo's vertical bar).
+            GeometryReader { geo in
+                let right = rightHalf(in: geo.size)
+                let band = right ?? CGRect(origin: .zero, size: geo.size)
+
                 VStack(spacing: DoggoSpacing.sm) {
-                    HStack {
-                        Button(action: { dismiss() }) {
-                            Image(systemName: "chevron.left")
-                                .foregroundStyle(DoggoColor.ink)
-                                .glassCircleChrome(size: 44)
-                        }
-                        .buttonStyle(.plain)
-                        Spacer()
-                    }
-
-                    SegmentedTabs(options: MapMode.allCases.map { ($0, $0.rawValue) }, selection: $mapMode)
-                        .frame(maxWidth: 240)
-
+                    mapModePicker
                     statusCaption
                 }
+                .frame(width: band.width)
+                .padding(.top, DoggoSpacing.sm)
+                .offset(x: band.minX)
             }
-            .padding(DoggoSpacing.lg)
 
             if mapMode == .neighborhood && !hasSeenConsentAsk {
                 consentCard
@@ -103,10 +103,25 @@ struct MapView: View {
                     .transition(.opacity)
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
-        // The map fills the display; its controls float over it as a
-        // deliberate overlay rather than a bar.
-        .doggoImmersiveSurface()
+        // A real toolbar (not a floating circle), so on iPhone Duo the back
+        // button joins the system's vertical bar with everything else. The
+        // bar's background is hidden so the map still reads edge to edge.
+        .navigationBarBackButtonHidden(true)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { dismiss() } label: { Label("Back", systemImage: "chevron.left") }
+                    .tint(DoggoColor.marigold)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { mapWidth = $0 }
+        .onFoldChange { newFold in
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { fold = newFold }
+        }
+        .onHingeStatusChange { status in
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { hinge = status }
+        }
         .task {
             youLocation = await locationProvider.currentLocation()?.coordinate
         }
@@ -132,6 +147,37 @@ struct MapView: View {
         }
     }
 
+    // MARK: - Partially folded layout
+
+    /// Partially open (a "book") on a wide display — the only pose that splits
+    /// the screen. Fully open and closed both use the whole width.
+    private var isPartiallyFolded: Bool {
+        hinge == .partiallyOpen && mapWidth >= DoggoAdaptive.wideWidth
+    }
+
+    /// The right-hand half's rect (right of the fold), or nil when the
+    /// screen isn't split.
+    private func rightHalf(in size: CGSize) -> CGRect? {
+        guard isPartiallyFolded else { return nil }
+        let start = fold.divisionFrame.map { min($0.maxX, size.width) } ?? size.width / 2
+        return CGRect(x: start, y: 0, width: size.width - start, height: size.height)
+    }
+
+    /// Native segmented control on clear glass, in the app's shared marigold
+    /// style (SegmentedAppearance — same as Care).
+    private var mapModePicker: some View {
+        SegmentedAppearance.apply()
+        return Picker("Map", selection: $mapMode) {
+            ForEach(MapMode.allCases, id: \.self) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 240)
+        .padding(DoggoSpacing.xs)
+        .glassEffect(.clear, in: .capsule)
+    }
+
     // MARK: - Community data
 
     private func loadCommunityStats() async {
@@ -147,7 +193,7 @@ struct MapView: View {
                 around: center,
                 radiusKm: 25,
                 localCatches: catches,
-                ownIdentity: NeighborhoodPublisher.identity(teamPlayerID: authProvider.teamPlayerID)
+                ownIdentity: NeighborhoodPublisher.identity(accountID: authProvider.accountID)
             )
         } catch {
             communityLoadFailed = true
@@ -221,7 +267,7 @@ struct MapView: View {
                         await NeighborhoodPublisher.publishIfNeeded(
                             catches: catches,
                             displayName: authProvider.currentUsername,
-                            teamPlayerID: authProvider.teamPlayerID
+                            accountID: authProvider.accountID
                         )
                         await loadCommunityStats()
                     }

@@ -22,7 +22,7 @@ struct ShelterPassView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
 
     @State private var model: ShelterPassModel?
     @State private var pdfURL: URL?

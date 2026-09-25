@@ -21,7 +21,7 @@ struct PosterStudioView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
 
     @State private var phase: Phase = .preflight
     @State private var purpose: PosterPurpose

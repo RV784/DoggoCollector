@@ -23,7 +23,13 @@ struct CareView: View {
 
     @State private var category: CareCategory = .vet
     @State private var radiusKm: Double = 5
+    /// The place shown in the detail sheet (phones / the folded Duo).
     @State private var selectedPlace: CarePlace?
+    /// The place shown in the left-hand showcase on a wide display.
+    @State private var focusedPlace: CarePlace?
+    @State private var containerWidth: CGFloat = 0
+    @State private var fold: DoggoFold = .none
+    @Environment(DisplayMetrics.self) private var displayMetrics
     @State private var locationProvider = LocationProvider()
 
     @State private var places: [CarePlace]?
@@ -62,29 +68,41 @@ struct CareView: View {
         ZStack {
             PackMeshBackground()
 
-            if hasLocationPermission {
-                // Header + list scroll together as one surface — full-screen
-                // scroll, matching CollectionView's own scrolling header. The
-                // Vets/Shelters segment isn't in the scroll at all — it lives
-                // as a single control pinned at the bottom (see below).
-                ScrollView {
-                    VStack(spacing: DoggoSpacing.lg) {
-                        header
-                        permissionedContent
+            if hasLocationPermission && isWide {
+                // Unfolded Duo: a big map + Apple's place card for the
+                // selected place on the left, the list on the right.
+                // Widths come from a GeometryReader (fixed by its parent), never
+                // from `containerWidth` — sizing a child from a measurement of
+                // its own container is the feedback-loop class decision #34
+                // rule 1 warns about.
+                GeometryReader { geo in
+                    let inset = DoggoSpacing.lg
+                    let safe = geo.safeAreaInsets
+                    let pane = leftPaneWidth(in: geo.size.width)
+                    HStack(spacing: 0) {
+                        // The showcase sits the SAME distance from the
+                        // physical screen's top, left and bottom edges —
+                        // measured from the screen, not the safe area (whose
+                        // top/bottom insets made the gaps uneven), which is
+                        // also what keeps its corners concentric with the
+                        // display's. Drawn as an overlay + offset so it can
+                        // reach past the safe area without resizing anything
+                        // (decision #35 rules 6-7).
+                        Color.clear
+                            .frame(width: pane)
+                            .overlay(alignment: .topLeading) {
+                                CarePlaceShowcase(places: places ?? [], selected: $focusedPlace,
+                                                  cornerRadius: showcaseCornerRadius)
+                                    .frame(width: max(pane + safe.leading - inset - DoggoSpacing.sm, 0),
+                                           height: max(geo.size.height + safe.top + safe.bottom - inset * 2, 0))
+                                    .offset(x: inset - safe.leading, y: inset - safe.top)
+                            }
+                        listColumn
                     }
-                    .padding(.horizontal, DoggoSpacing.lg)
-                    .padding(.top, DoggoSpacing.lg)
-                    // Room so the last row clears the pinned bottom segment.
-                    .padding(.bottom, 96)
-                    // One readable column instead of ~900pt-wide rows on the
-                    // inner display. No-op at phone width.
-                    .doggoReadableWidth()
+                    .frame(width: geo.size.width, height: geo.size.height)
                 }
-                .refreshable { await search() }
-                .overlay(alignment: .bottom) {
-                    pinnedSegment
-                        .doggoReadableWidth()
-                }
+            } else if hasLocationPermission {
+                listColumn
             } else {
                 VStack(spacing: DoggoSpacing.lg) {
                     header
@@ -96,6 +114,12 @@ struct CareView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+        .onFoldChange { fold = $0 }
+        // On a wide display a place is always showing: the nearest one until
+        // the user picks another (and again whenever the list changes).
+        .onChange(of: places?.map(\.id)) { _, _ in keepFocusValid() }
+        .onChange(of: isWide) { _, _ in keepFocusValid() }
         .navigationBarBackButtonHidden(true)
         .toolbar {
             // No .glassCircleChrome() on toolbar item content — the native
@@ -126,6 +150,60 @@ struct CareView: View {
         }
     }
 
+    // MARK: - Wide (unfolded Duo) layout
+
+    private var isWide: Bool { containerWidth >= DoggoAdaptive.wideWidth }
+
+    /// The left pane runs to the fold when one is reported, else half.
+    private func leftPaneWidth(in width: CGFloat) -> CGFloat {
+        if let division = fold.divisionFrame, division.minX > 0 { return min(division.minX, width) }
+        return width / 2
+    }
+
+    /// Concentric with the display's own corners, inset by the screen margin.
+    private var showcaseCornerRadius: CGFloat {
+        DoggoAdaptive.viewfinderCornerRadius(displayCorner: displayMetrics.displayCornerRadius)
+    }
+
+    private func keepFocusValid() {
+        guard isWide, let places, !places.isEmpty else { return }
+        if focusedPlace == nil || !places.contains(where: { $0.id == focusedPlace?.id }) {
+            focusedPlace = places.first
+        }
+    }
+
+    private func select(_ place: CarePlace) {
+        if isWide {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { focusedPlace = place }
+        } else {
+            selectedPlace = place
+        }
+    }
+
+    /// Header + list scrolling together, with the Vets/Shelters control
+    /// pinned at the bottom — the whole screen on a phone, the right pane on
+    /// a wide display.
+    private var listColumn: some View {
+        ScrollView {
+            VStack(spacing: DoggoSpacing.lg) {
+                header
+                permissionedContent
+            }
+            .padding(.horizontal, DoggoSpacing.lg)
+            .padding(.top, DoggoSpacing.lg)
+            // Room so the last row clears the pinned bottom segment.
+            .padding(.bottom, 96)
+            // One readable column instead of ~900pt-wide rows on the inner
+            // display. No-op at phone width.
+            .doggoReadableWidth()
+        }
+        .refreshable { await search() }
+        .overlay(alignment: .bottom) {
+            pinnedSegment
+                .doggoReadableWidth()
+        }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
             Text("CARE")
@@ -138,22 +216,10 @@ struct CareView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Native segmented controls take their selected-segment fill from
-    /// UISegmentedControl's UIKit appearance, not a SwiftUI modifier — so tint
-    /// it marigold here, with explicit white-on-selected / ink-on-normal text
-    /// (which also keeps it readable against cream, the exact contrast problem
-    /// CLAUDE.md decision #11 flagged for the un-styled native control). Run
-    /// once, lazily, the first time the picker is built. This is the app's only
-    /// native segmented control, so touching the global appearance is contained.
-    private static let configureSegmentedAppearance: Void = {
-        let appearance = UISegmentedControl.appearance()
-        appearance.selectedSegmentTintColor = UIColor(DoggoColor.marigold)
-        appearance.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
-        appearance.setTitleTextAttributes([.foregroundColor: UIColor(DoggoColor.ink)], for: .normal)
-    }()
-
+    /// Native segmented control in the app's shared marigold style (see
+    /// SegmentedAppearance — also used by the Map).
     private var categoryPicker: some View {
-        _ = Self.configureSegmentedAppearance
+        SegmentedAppearance.apply()
         return Picker("Care category", selection: $category) {
             ForEach(CareCategory.allCases, id: \.self) { cat in
                 Text(cat.title).tag(cat)
@@ -195,7 +261,7 @@ struct CareView: View {
                 LazyVStack(spacing: DoggoSpacing.sm) {
                     ForEach(places) { place in
                         Button {
-                            selectedPlace = place
+                            select(place)
                         } label: {
                             placeRow(place)
                         }
@@ -311,11 +377,18 @@ struct CareView: View {
         }
         .padding(DoggoSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DoggoColor.cardWhite.opacity(0.5), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(DoggoColor.cardWhite.opacity(isFocused(place) ? 0.9 : 0.5),
+                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .strokeBorder(DoggoColor.marigold.opacity(0.5), lineWidth: 0.35)
+                .strokeBorder(DoggoColor.marigold.opacity(isFocused(place) ? 1 : 0.5),
+                              lineWidth: isFocused(place) ? 2 : 0.35)
         }
+    }
+
+    /// The row whose place is showing in the wide layout's left pane.
+    private func isFocused(_ place: CarePlace) -> Bool {
+        isWide && focusedPlace?.id == place.id
     }
 
     private func requestLocation() {

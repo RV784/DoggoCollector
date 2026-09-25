@@ -6,6 +6,10 @@
 	objectVersion = 110;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		AB5B0A0130100001006ECA42 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = AB5B0A0230100001006ECA42 /* Supabase */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		AB45619C2FF79BEC00B0ACF9 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -65,6 +69,7 @@
 		AB45618B2FF79BEA00B0ACF9 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				AB5B0A0130100001006ECA42 /* Supabase in Frameworks */,
 			);
 		};
 		AB4561982FF79BEC00B0ACF9 /* Frameworks */ = {
@@ -118,6 +123,9 @@
 				AB4561902FF79BEA00B0ACF9 /* DoggoCollector */,
 			);
 			name = DoggoCollector;
+			packageProductDependencies = (
+				AB5B0A0230100001006ECA42 /* Supabase */,
+			);
 			productName = DoggoCollector;
 			productReference = AB45618E2FF79BEA00B0ACF9 /* DoggoCollector.app */;
 			productType = "com.apple.product-type.application";
@@ -196,6 +204,9 @@
 			);
 			mainGroup = AB4561852FF79BEA00B0ACF9;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AB45618F2FF79BEA00B0ACF9 /* Products */;
 			projectDirPath = "";
@@ -571,6 +582,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/supabase/supabase-swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.55.2;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AB5B0A0230100001006ECA42 /* Supabase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */;
+			productName = Supabase;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = AB4561862FF79BEA00B0ACF9 /* Project object */;
 	validationLevel = 1;

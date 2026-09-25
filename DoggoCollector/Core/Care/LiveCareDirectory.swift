@@ -119,7 +119,8 @@ struct LiveCareDirectory: CarePlaceProviding {
             phoneNumber: item.phoneNumber,
             websiteURL: item.url,
             description: nil,
-            coordinate: coordinate
+            coordinate: coordinate,
+            mapItem: item
         )
     }
 

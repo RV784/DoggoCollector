@@ -30,7 +30,7 @@ struct ShareView: View {
     let dog: CaughtDog
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
     @State private var selectedColorway: CardColorway = .peach
     @State private var isActivitySheetPresented = false
     @State private var renderedImage: UIImage?

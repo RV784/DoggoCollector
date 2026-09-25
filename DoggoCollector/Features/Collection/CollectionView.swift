@@ -16,7 +16,7 @@ private enum SurfaceState {
 }
 
 struct CollectionView: View {
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DisplayMetrics.self) private var displayMetrics
     @Environment(\.modelContext) private var modelContext
@@ -514,7 +514,7 @@ struct CollectionView: View {
         await NeighborhoodPublisher.publishIfNeeded(
             catches: catches,
             displayName: authProvider.currentUsername,
-            teamPlayerID: authProvider.teamPlayerID
+            accountID: authProvider.accountID
         )
     }
 
@@ -845,6 +845,6 @@ struct WardsDestination: Hashable {}
 
 #Preview {
     CollectionView()
-        .environment(GameCenterAuthProvider(local: UsernameAuthProvider(modelContext: try! ModelContainer(for: UserProfile.self, CaughtDog.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)).mainContext)))
+        .environment(AccountAuthProvider(local: UsernameAuthProvider(modelContext: try! ModelContainer(for: UserProfile.self, CaughtDog.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)).mainContext)))
         .modelContainer(for: [UserProfile.self, CaughtDog.self], inMemory: true)
 }

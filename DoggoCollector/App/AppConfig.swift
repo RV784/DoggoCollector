@@ -11,4 +11,9 @@ enum AppConfig {
     static let subjectType = "dog"
     static let tenantId = "doggo-collector"
     static let theme = "sunny-fetch"
+
+    /// Shows Settings' Developer section (dummy-dog seeding). The shared
+    /// scheme's Run action builds Release, so this can't be `#if DEBUG` —
+    /// flip to false before shipping.
+    static let showsDeveloperTools = true
 }

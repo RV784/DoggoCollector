@@ -22,7 +22,19 @@ import UIKit
 /// ~1.5s after the shutter and only finishes processing after that.
 struct CaptureResult {
     let still: UIImage
+    /// The camera's own encoded file (HEIC/JPEG), full resolution and with
+    /// its original metadata — what gets saved to the user's Photos library.
+    /// For a Live Photo capture it already carries the pairing identifier
+    /// that matches `movie`, so the two save as a real Live Photo.
+    let stillData: Data
     let movie: Task<LivePhotoMovie?, Never>?
+}
+
+/// The still half of a capture: the decoded image for in-app processing,
+/// plus the original encoded bytes for the Photos library.
+struct CapturedStill {
+    let image: UIImage
+    let data: Data
 }
 
 /// The raw movie file AVFoundation wrote (not yet transcoded/stored) plus
@@ -101,7 +113,7 @@ final class CameraService: NSObject {
     // SDK's own header doc), so every property below is guarded by this
     // one lock rather than assumed-confined to sessionQueue.
     private let continuationLock = NSLock()
-    private var photoContinuation: CheckedContinuation<UIImage?, Never>?
+    private var photoContinuation: CheckedContinuation<CapturedStill?, Never>?
     /// Keyed by the originating `AVCapturePhotoSettings.uniqueID` (mirrored
     /// onto the `AVCaptureResolvedPhotoSettings` the delegate receives) —
     /// a still can resolve well before its trailing movie finishes
@@ -213,7 +225,7 @@ final class CameraService: NSObject {
 
         var movieTask: Task<LivePhotoMovie?, Never>?
 
-        let still: UIImage? = await withCheckedContinuation { continuation in
+        let still: CapturedStill? = await withCheckedContinuation { continuation in
             continuationLock.lock()
             let alreadyPending = photoContinuation != nil
             if !alreadyPending { photoContinuation = continuation }
@@ -272,7 +284,7 @@ final class CameraService: NSObject {
         }
 
         guard let still else { return nil }
-        return CaptureResult(still: still, movie: movieTask)
+        return CaptureResult(still: still.image, stillData: still.data, movie: movieTask)
     }
 
     /// Takes the pending continuation (under lock, at most once) and
@@ -281,7 +293,7 @@ final class CameraService: NSObject {
     /// twice even if AVFoundation were to double-fire the delegate (a
     /// checked continuation traps immediately and uncatchably on a second
     /// resume).
-    private func resumeAndClearContinuation(with image: UIImage?) {
+    private func resumeAndClearContinuation(with image: CapturedStill?) {
         continuationLock.lock()
         let continuation = photoContinuation
         photoContinuation = nil
@@ -503,7 +515,7 @@ extension CameraService: AVCapturePhotoCaptureDelegate {
             resumeAndClearContinuation(with: nil)
             return
         }
-        resumeAndClearContinuation(with: image)
+        resumeAndClearContinuation(with: CapturedStill(image: image, data: data))
     }
 
     /// The movie file is fully written by the time this fires (unlike the

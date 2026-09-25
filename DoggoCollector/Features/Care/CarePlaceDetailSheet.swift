@@ -33,9 +33,16 @@ struct CarePlaceDetailSheet: View {
                 .font(DoggoTextStyle.bodyRegular)
                 .foregroundStyle(DoggoColor.inkMuted)
 
-            if let websiteURL = place.websiteURL {
-                TextLinkButton(title: "Visit website") {
-                    UIApplication.shared.open(websiteURL)
+            HStack(spacing: DoggoSpacing.lg) {
+                if let websiteURL = place.websiteURL {
+                    TextLinkButton(title: "Visit website") {
+                        UIApplication.shared.open(websiteURL)
+                    }
+                }
+                if let googleURL = place.googleMapsURL {
+                    TextLinkButton(title: "Open in Google Maps") {
+                        UIApplication.shared.open(googleURL)
+                    }
                 }
             }
 

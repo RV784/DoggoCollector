@@ -39,13 +39,13 @@ enum NeighborhoodPublisher {
         CKContainer(identifier: "iCloud.com.DoggoCollector").publicCloudDatabase
     }
 
-    /// The publish identity: Game Center's `teamPlayerID` when available
+    /// The publish identity: the signed-in account's id when available
     /// (stable across the user's devices, so two CloudKit-synced devices
     /// update the same records instead of double-counting), else a
     /// persisted per-install UUID.
-    static func identity(teamPlayerID: String?) -> String {
-        if let teamPlayerID, !teamPlayerID.isEmpty {
-            return "gc-\(teamPlayerID)"
+    static func identity(accountID: String?) -> String {
+        if let accountID, !accountID.isEmpty {
+            return "acct-\(accountID)"
         }
         let defaults = UserDefaults.standard
         if let existing = defaults.string(forKey: identityKey) {
@@ -60,16 +60,16 @@ enum NeighborhoodPublisher {
     /// foregrounding, and after each catch. Does nothing unless consent is
     /// on, iCloud is signed in, and the aggregates actually changed since
     /// the last successful publish.
-    static func publishIfNeeded(catches: [CaughtDog], displayName: String?, teamPlayerID: String?) async {
+    static func publishIfNeeded(catches: [CaughtDog], displayName: String?, accountID: String?) async {
         let defaults = UserDefaults.standard
         guard defaults.bool(forKey: consentKey) else { return }
 
-        let identity = identity(teamPlayerID: teamPlayerID)
+        let identity = identity(accountID: accountID)
         let name = displayName ?? "A doggo collector"
         let stats = publishableStats(for: catches)
 
-        // Identity migration (per-install UUID → Game Center ID once GC
-        // authenticates): remove the old identity's records first so the
+        // Identity migration (per-install UUID, or an old Game Center id →
+        // the account id once signed in): remove the old identity's records first so the
         // same person never appears twice.
         if let previous = defaults.string(forKey: lastIdentityKey), previous != identity {
             await deleteAllRecords(ownerIdentity: previous)
@@ -124,9 +124,9 @@ enum NeighborhoodPublisher {
     }
 
     /// Consent switched off: remove everything this person ever published.
-    static func withdrawAll(teamPlayerID: String?) async {
+    static func withdrawAll(accountID: String?) async {
         let defaults = UserDefaults.standard
-        let identity = identity(teamPlayerID: teamPlayerID)
+        let identity = identity(accountID: accountID)
         await deleteAllRecords(ownerIdentity: identity)
         if let previous = defaults.string(forKey: lastIdentityKey), previous != identity {
             await deleteAllRecords(ownerIdentity: previous)

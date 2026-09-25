@@ -10,7 +10,9 @@ import UserNotifications
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
+    @Environment(SupabaseSync.self) private var sync
+    @AppStorage(PhotoLibrarySaver.enabledKey) private var saveToPhotos = true
 
     @Environment(\.scenePhase) private var scenePhase
     @State private var locationProvider = LocationProvider()
@@ -46,7 +48,7 @@ struct SettingsView: View {
                 Button("Delete", role: .destructive, action: deleteAccount)
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently deletes your pack and profile from this device. This can't be undone.")
+                Text("This permanently deletes your pack and profile from this device and removes your account's backup. This can't be undone.")
             }
             .task {
                 notificationStatus = await MedicationReminder.authorizationStatus()
@@ -65,27 +67,39 @@ struct SettingsView: View {
     private var settingsList: some View {
         List {
             Section("Profile") {
-                if authProvider.isGameCenterAuthenticated {
-                    // The display name is the player's Game Center alias —
-                    // changed in system Settings → Game Center, not here
-                    // (the local username survives underneath as fallback).
-                    VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
-                        row(icon: "person.fill", title: "Username", value: authProvider.currentUsername ?? "")
-                        Text("Managed by Game Center")
-                            .font(DoggoTextStyle.caption)
-                            .foregroundStyle(DoggoColor.inkMuted)
-                    }
-                } else {
-                    Button {
-                        editedUsername = authProvider.currentUsername ?? ""
-                        showEditUsername = true
+                Button {
+                    editedUsername = authProvider.currentUsername ?? ""
+                    showEditUsername = true
+                } label: {
+                    row(icon: "person.fill", title: "Username", value: authProvider.currentUsername ?? "")
+                }
+            }
+
+            if authProvider.isSignedIn {
+                Section {
+                    row(icon: accountIcon, title: "Account", value: authProvider.email ?? accountProviderTitle)
+                    backupRow
+                    Button(role: .destructive) {
+                        authProvider.signOut()
                     } label: {
-                        row(icon: "person.fill", title: "Username", value: authProvider.currentUsername ?? "")
+                        Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right")
                     }
+                } header: {
+                    Text("Account")
+                } footer: {
+                    Text("Your pack's details, care logs and medical records are backed up to your account. Dog photos stay on your devices and in your Photos library.")
                 }
             }
 
             Section("Preferences") {
+                VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
+                    Toggle(isOn: $saveToPhotos) {
+                        Label("Save to Photos", systemImage: "photo.on.rectangle.angled")
+                    }
+                    Text("Every photo you take of a dog is also saved to your Photos library, as a Live Photo when Live is on.")
+                        .font(DoggoTextStyle.caption)
+                        .foregroundStyle(DoggoColor.inkMuted)
+                }
                 Toggle(isOn: Binding(get: { notificationsEnabled }, set: handleNotificationToggle)) {
                     Label("Notifications", systemImage: "bell.fill")
                 }
@@ -102,6 +116,21 @@ struct SettingsView: View {
                     Text("Show your name and pack totals by neighborhood — never exact spots.")
                         .font(DoggoTextStyle.caption)
                         .foregroundStyle(DoggoColor.inkMuted)
+                }
+            }
+
+            if AppConfig.showsDeveloperTools {
+                Section("Developer") {
+                    Button {
+                        DummyDogSeeder.seed(in: modelContext)
+                    } label: {
+                        Label("Add dummy dogs", systemImage: "plus.square.on.square")
+                    }
+                    Button(role: .destructive) {
+                        DummyDogSeeder.removeAll(in: modelContext)
+                    } label: {
+                        Label("Remove dummy dogs", systemImage: "minus.square")
+                    }
                 }
             }
 
@@ -156,10 +185,10 @@ struct SettingsView: View {
                 await NeighborhoodPublisher.publishIfNeeded(
                     catches: allCatches,
                     displayName: authProvider.currentUsername,
-                    teamPlayerID: authProvider.teamPlayerID
+                    accountID: authProvider.accountID
                 )
             } else {
-                await NeighborhoodPublisher.withdrawAll(teamPlayerID: authProvider.teamPlayerID)
+                await NeighborhoodPublisher.withdrawAll(accountID: authProvider.accountID)
             }
         }
     }
@@ -170,6 +199,40 @@ struct SettingsView: View {
         case .denied, .restricted: "Denied"
         default: "Not set"
         }
+    }
+
+    private var accountProviderTitle: String {
+        switch authProvider.providerName {
+        case "apple": "Apple"
+        case "google": "Google"
+        default: "Signed in"
+        }
+    }
+
+    private var accountIcon: String {
+        authProvider.providerName == "apple" ? "apple.logo" : "person.crop.circle.fill"
+    }
+
+    /// Honest backup status: when it last succeeded, or that it's failing.
+    private var backupRow: some View {
+        HStack {
+            Label("Backup", systemImage: "arrow.triangle.2.circlepath.icloud")
+            Spacer()
+            Group {
+                if sync.isSyncing {
+                    ProgressView()
+                } else if sync.lastError != nil {
+                    Text("Not backed up — will retry")
+                } else if let last = sync.lastSyncedAt {
+                    Text(last, format: .relative(presentation: .named))
+                } else {
+                    Text("Waiting")
+                }
+            }
+            .foregroundStyle(DoggoColor.inkMuted)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await sync.syncNow() } }
     }
 
     private func row(icon: String, title: String, value: String) -> some View {
@@ -192,12 +255,17 @@ struct SettingsView: View {
         // Deleting the account also withdraws this person's public
         // neighborhood-map records — fire-and-forget; the dismiss doesn't
         // wait on the network.
-        let teamPlayerID = authProvider.teamPlayerID
-        Task { await NeighborhoodPublisher.withdrawAll(teamPlayerID: teamPlayerID) }
+        let accountID = authProvider.accountID
+        Task { await NeighborhoodPublisher.withdrawAll(accountID: accountID) }
         neighborhoodShare = false
         try? modelContext.delete(model: CaughtDog.self)
         try? modelContext.delete(model: UserProfile.self)
-        authProvider.signOut()
+        // Remove the backup before the session goes away (the delete needs
+        // it), then sign out and forget the local identity.
+        Task {
+            await sync.deleteAllRemoteData()
+            authProvider.signOutAndForgetLocalIdentity()
+        }
         dismiss()
     }
 }

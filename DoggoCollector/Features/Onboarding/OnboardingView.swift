@@ -10,7 +10,7 @@ import SwiftUI
 import SwiftData
 
 struct OnboardingView: View {
-    @Environment(GameCenterAuthProvider.self) private var authProvider
+    @Environment(AccountAuthProvider.self) private var authProvider
     var onComplete: () -> Void
 
     @State private var username: String = ""
@@ -36,7 +36,7 @@ struct OnboardingView: View {
                         .foregroundStyle(DoggoColor.ink)
                         .multilineTextAlignment(.center)
 
-                    Text("This is how your pack will remember you.\nNo email, no password — just a name.")
+                    Text("This is how your pack will remember you.")
                         .font(DoggoTextStyle.bodyRegular)
                         .foregroundStyle(DoggoColor.inkMuted)
                         .multilineTextAlignment(.center)
@@ -70,7 +70,13 @@ struct OnboardingView: View {
             .padding(.bottom, DoggoSpacing.xl)
             .doggoReadableWidth(460)
         }
-        .onAppear { isFocused = true }
+        .onAppear {
+            // Prefill from the sign-in provider's first name, if it gave one.
+            if username.isEmpty, let suggested = authProvider.suggestedUsername {
+                username = suggested.lowercased().filter { !$0.isWhitespace }
+            }
+            isFocused = true
+        }
     }
 
     private func signUp() {
@@ -82,5 +88,5 @@ struct OnboardingView: View {
 
 #Preview {
     OnboardingView(onComplete: {})
-        .environment(GameCenterAuthProvider(local: UsernameAuthProvider(modelContext: try! ModelContainer(for: UserProfile.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)).mainContext)))
+        .environment(AccountAuthProvider(local: UsernameAuthProvider(modelContext: try! ModelContainer(for: UserProfile.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)).mainContext)))
 }

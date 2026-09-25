@@ -78,6 +78,9 @@ final class CameraViewModel {
         // — nil on the Simulator fallback path by construction, since no
         // real camera means no live-photo movie is ever offered.
         let movieTask: Task<LivePhotoMovie?, Never>?
+        // The original camera file, for the user's Photos library — nil on
+        // the Simulator fallback, which has no real photo to save.
+        let stillData = result?.stillData
 
         if let result {
             movieTask = result.movie
@@ -223,10 +226,19 @@ final class CameraViewModel {
         // `livePhotoMovieData` here is picked up by anything already
         // observing it (Card Detail, the celebration card) for free, same
         // deferred-patch pattern as the location label above.
+        if let stillData, movieTask == nil {
+            Task { await PhotoLibrarySaver.save(stillData: stillData) }
+        }
+
         if let movieTask {
             Task { @MainActor in
-                guard let movie = await movieTask.value else { return }
+                guard let movie = await movieTask.value else {
+                    // The movie failed — the photo still goes to Photos.
+                    if let stillData { await PhotoLibrarySaver.save(stillData: stillData) }
+                    return
+                }
                 defer { try? FileManager.default.removeItem(at: movie.url) }
+                Self.saveToPhotos(stillData: stillData, movieURL: movie.url)
                 // Two tiers from the same raw capture — .full for Card
                 // Detail/Celebration, .tile for the Pack grid (added after
                 // on-device use showed grid tiles paying the same decode
@@ -294,6 +306,7 @@ final class CameraViewModel {
 
         let finalImage: UIImage
         let movieTask: Task<LivePhotoMovie?, Never>?
+        let stillData = result?.stillData
         if let result {
             movieTask = result.movie
             finalImage = result.still.croppedToSquare()
@@ -319,12 +332,20 @@ final class CameraViewModel {
         modelContext.insert(photo)
         try? modelContext.save()
 
+        if let stillData, movieTask == nil {
+            Task { await PhotoLibrarySaver.save(stillData: stillData) }
+        }
+
         // Same deferred, non-blocking movie patch as the catch flow — the
         // photo is already saved and visible by the time this lands.
         if let movieTask {
             Task { @MainActor in
-                guard let movie = await movieTask.value else { return }
+                guard let movie = await movieTask.value else {
+                    if let stillData { await PhotoLibrarySaver.save(stillData: stillData) }
+                    return
+                }
                 defer { try? FileManager.default.removeItem(at: movie.url) }
+                Self.saveToPhotos(stillData: stillData, movieURL: movie.url)
                 let fullData = await LivePhotoMovieProcessor.transcodeSquare(
                     input: movie.url, photoDisplayTime: movie.photoDisplayTime,
                     assetIdentifier: photo.id.uuidString, tier: .full
@@ -342,6 +363,16 @@ final class CameraViewModel {
         }
 
         return photo
+    }
+
+    /// Saves the original still + its raw Live Photo movie to the user's
+    /// Photos library on its own task. The movie is copied first because the
+    /// caller deletes the raw file as soon as its transcode finishes, and the
+    /// save may be waiting on a first-time permission prompt.
+    private static func saveToPhotos(stillData: Data?, movieURL: URL) {
+        guard let stillData, PhotoLibrarySaver.isEnabled else { return }
+        let staged = PhotoLibrarySaver.stageCopy(of: movieURL)
+        Task { await PhotoLibrarySaver.save(stillData: stillData, pairedMovieURL: staged) }
     }
 
     private static func simulatorFallbackImage() -> UIImage? {
