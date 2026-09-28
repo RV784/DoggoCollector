@@ -14,7 +14,14 @@ import SwiftData
 
 struct CameraView: View {
     var onClose: () -> Void
-    var onCaught: (CaughtDog) -> Void = { _ in }
+    /// Fired when the user taps the shot stack: the burst, ready to be
+    /// placed on the Gotcha screen (nothing is saved yet — decision #45).
+    var onCaught: (CatchDraft) -> Void = { _ in }
+    /// The caller's morph namespace. The stack's thumbnails carry
+    /// `"shot-<id>"` ids in it, matching the Gotcha deck's cards, so tapping
+    /// the stack flies each photo into the deck. Nil → a private namespace
+    /// (the gallery camera, which doesn't burst).
+    var shotNamespace: Namespace.ID? = nil
     /// When set, the shutter adds a photo to THIS dog's gallery instead of
     /// attempting a new catch — the camera button inside DogGalleryView.
     /// Detection is skipped on that path (see capturePhotoForGallery), so a
@@ -24,7 +31,9 @@ struct CameraView: View {
 
     @Environment(\.modelContext) private var modelContext
     @State private var viewModel = CameraViewModel()
-    @State private var showMissBanner = false
+    @Namespace private var localNamespace
+    /// The viewfinder's white shutter flash.
+    @State private var flash = false
     @AppStorage("hasSeenCameraSafetyTip") private var hasSeenSafetyTip = false
     @AppStorage("livePhotoCaptureEnabled") private var livePhotoEnabled = true
     /// The zoom factor a pinch gesture is scaling from — captured lazily on
@@ -39,13 +48,18 @@ struct CameraView: View {
         ZStack {
             Group {
                 if viewModel.cameraService.isAuthorized {
-                    CameraPreviewView(session: viewModel.cameraService.session)
+                    CameraPreviewView(camera: viewModel.cameraService)
                 } else {
                     Color.black
                 }
             }
             .opacity(viewModel.isCapturing ? 0.7 : 1)
             .animation(.easeInOut(duration: 0.2), value: viewModel.isCapturing)
+
+            // Shutter flash — subtle, and over in a quarter second.
+            Color.white
+                .opacity(flash ? 0.55 : 0)
+                .allowsHitTesting(false)
 
             LinearGradient(
                 colors: [.black.opacity(0.4), .clear, .clear, .black.opacity(0.5)],
@@ -56,41 +70,31 @@ struct CameraView: View {
             VStack(spacing: DoggoSpacing.lg) {
                 topBar
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 VStack(spacing: DoggoSpacing.md) {
                     // Square (matches the app-wide square-photo standard —
                     // the capture is center-cropped to a square, so what
                     // this bracket frames is what the saved/displayed photo
-                    // actually keeps). Deliberately kept at its original
-                    // fixed size, not sized to the panel's width — the
-                    // panel's height is fixed/tuned for the pill→panel→card
-                    // morph, and a bigger bracket was found (via on-device
-                    // testing) to overflow that budget and push the shutter
-                    // button off-screen.
+                    // actually keeps). Up to its original 170pt, but it
+                    // gives way first when the panel is short: on a narrower
+                    // phone the 4:3 panel is shorter, and with the safety tip
+                    // showing a fixed 170 overflowed the panel and pushed it
+                    // into its own bottom margin.
                     ViewfinderBracket()
                         .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        .frame(width: 170, height: 170)
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(minWidth: 110, maxWidth: 170, minHeight: 110, maxHeight: 170)
 
-                    if viewModel.isCapturing {
-                        HStack(spacing: DoggoSpacing.sm) {
-                            Text("Scout's checking\u{2026}")
-                                .font(DoggoTextStyle.bodySemibold)
-                                .foregroundStyle(.white)
-                                .shadow(radius: 4)
-                            BouncingDotsView()
-                        }
-                        .transition(.opacity)
-                    } else {
-                        Text(showMissBanner ? "No dog spotted — try again!" : "Point at a doggo")
-                            .font(DoggoTextStyle.bodySemibold)
-                            .foregroundStyle(.white)
-                            .shadow(radius: 4)
-                    }
+                    Text(shotPrompt)
+                        .font(DoggoTextStyle.bodySemibold)
+                        .foregroundStyle(.white)
+                        .shadow(radius: 4)
+                        .contentTransition(.interpolate)
+                        .animation(.snappy, value: shotPrompt)
                 }
-                .animation(.easeInOut(duration: 0.2), value: viewModel.isCapturing)
 
-                Spacer()
+                Spacer(minLength: 0)
 
                 zoomChips
 
@@ -119,12 +123,116 @@ struct CameraView: View {
                     pinchGestureBaseFactor = nil
                 }
         )
+        // Just-taken shots, at the centre, before they fly to the stack.
+        .overlay { flyingShots }
+        .sensoryFeedback(.impact(weight: .light), trigger: viewModel.shots.count)
+        .onChange(of: viewModel.shots.last?.id) { _, id in
+            guard let id else { return }
+            // One frame at the centre, then fly: the landing must be its own
+            // animated transaction for matchedGeometryEffect to move it.
+            Task {
+                try? await Task.sleep(for: .milliseconds(16))
+                withAnimation(Self.flyAnimation) { _ = viewModel.flyingShotIDs.remove(id) }
+            }
+        }
         .task {
             await viewModel.start()
         }
         .onDisappear {
+            // Closed without tapping the stack: nothing is saved.
+            viewModel.discardShots()
             viewModel.stop()
         }
+    }
+
+    // MARK: - Burst shots
+
+    private static let flyAnimation = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.42)
+    private var shotNS: Namespace.ID { shotNamespace ?? localNamespace }
+    private var isBurst: Bool { galleryDog == nil }
+
+    private var shotPrompt: String {
+        guard isBurst else { return "Point at a doggo" }
+        switch viewModel.shots.count {
+        case 0: return "Point at a doggo"
+        case Self.maxShotsCount: return "That's plenty \u{2014} tap your stack"
+        default: return "Keep snapping, or tap your stack"
+        }
+    }
+    private static let maxShotsCount = CameraViewModel.maxShots
+
+    private var flyingShots: some View {
+        ZStack {
+            ForEach(viewModel.shots.filter { viewModel.flyingShotIDs.contains($0.id) }) { shot in
+                // 3:4, the shape of the frame just captured.
+                shotImage(shot)
+                    .frame(width: 150, height: 200)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .matchedGeometryEffect(id: "shot-\(shot.id)", in: shotNS)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The shot's photo — or, for the instant before the camera delivers it,
+    /// a bright blank card (it reads as the flash "developing").
+    private func shotImage(_ shot: CameraViewModel.CapturedShot) -> some View {
+        ZStack {
+            Color.white.opacity(0.92)
+            if let image = shot.image {
+                Image(uiImage: image).resizable().scaledToFill()
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// The burst so far, fanned like the gallery's Care-mode stack, newest on
+    /// top. Every shot is rendered (the ones past the fourth invisibly) so
+    /// each has a geometry to fly out of when the stack opens into the deck.
+    private var shotStack: some View {
+        let landed = viewModel.shots.filter { !viewModel.flyingShotIDs.contains($0.id) }
+        return Button {
+            Task {
+                if let draft = await viewModel.makeDraft() { onCaught(draft) }
+            }
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    ForEach(Array(landed.reversed().enumerated()), id: \.element.id) { depth, shot in
+                        let d = CGFloat(min(depth, 3))
+                        shotImage(shot)
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(.white, lineWidth: 1.5))
+                            .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
+                            // After the border and shadow, so they fly WITH
+                            // the photo instead of waiting at the stack.
+                            .matchedGeometryEffect(id: "shot-\(shot.id)", in: shotNS)
+                            .rotationEffect(.degrees(Double(d) * -6))
+                            .offset(x: d * -2.5, y: d * -2)
+                            .opacity(depth > 3 ? 0 : 1)
+                            .zIndex(Double(-depth))
+                    }
+                }
+                .frame(width: 52, height: 52)
+
+                if !landed.isEmpty {
+                    Text("\(viewModel.shots.count)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .contentTransition(.numericText(value: Double(viewModel.shots.count)))
+                        .animation(.snappy, value: viewModel.shots.count)
+                        .foregroundStyle(.white)
+                        .frame(minWidth: 20, minHeight: 20)
+                        .background(DoggoColor.marigold, in: Capsule())
+                        .overlay(Capsule().stroke(.white, lineWidth: 1.5))
+                        .offset(x: 6, y: -6)
+                        .transition(.scale.combined(with: .opacity))
+                }
+            }
+        }
+        .buttonStyle(ScalePressButtonStyle())
+        .disabled(landed.isEmpty || viewModel.isFinishing)
+        .accessibilityLabel("Finish catch with \(viewModel.shots.count) photos")
     }
 
     private var topBar: some View {
@@ -136,9 +244,10 @@ struct CameraView: View {
             // isLivePhotoCaptureSupported).
             if viewModel.cameraService.isLivePhotoCaptureSupported {
                 Button {
-                    livePhotoEnabled.toggle()
+                    withAnimation(.snappy) { livePhotoEnabled.toggle() }
                 } label: {
                     Image(systemName: livePhotoEnabled ? "livephoto" : "livephoto.slash")
+                        .contentTransition(.symbolEffect(.replace))
                         .foregroundStyle(livePhotoEnabled ? DoggoColor.marigold : .white)
                         .glassCircleChrome(size: 44)
                 }
@@ -234,10 +343,10 @@ struct CameraView: View {
                         .fill(.white)
                         .frame(width: 68, height: 68)
                         .overlay(Circle().stroke(DoggoColor.ink, lineWidth: 3).padding(4))
-                        .opacity(viewModel.isCapturing ? 0.6 : 1)
+                        .opacity(shutterEnabled ? 1 : 0.6)
                 }
                 .buttonStyle(ScalePressButtonStyle())
-                .disabled(viewModel.isCapturing)
+                .disabled(!shutterEnabled)
 
                 // Whistle (left) and flip-camera (right) flank the shutter at a
                 // fixed gap — spacing = shutter width + a gap on each side, so
@@ -262,10 +371,14 @@ struct CameraView: View {
                     }
                 }
 
-                // Back sits on the far left, clear of the centered cluster.
+                // Back sits on the far left, the burst's stack on the far right
+                // (bottom-right corner), both clear of the centred cluster.
                 HStack {
                     roundIconButton("chevron.left", action: onClose)
                     Spacer()
+                    if isBurst {
+                        shotStack
+                    }
                 }
             }
         }
@@ -280,22 +393,27 @@ struct CameraView: View {
         .buttonStyle(.plain)
     }
 
+    private var shutterEnabled: Bool {
+        isBurst ? viewModel.canShoot : !viewModel.isCapturing
+    }
+
     private func handleShutter() {
-        Task {
-            if let galleryDog {
+        if let galleryDog {
+            Task {
                 await viewModel.capturePhotoForGallery(
                     dog: galleryDog, in: modelContext, liveMovie: livePhotoEnabled
                 )
                 onAddedToGallery()
-                return
             }
-            if let dog = await viewModel.attemptCatch(in: modelContext, liveMovie: livePhotoEnabled) {
-                onCaught(dog)
-            } else {
-                withAnimation { showMissBanner = true }
-                try? await Task.sleep(for: .seconds(1.6))
-                withAnimation { showMissBanner = false }
-            }
+            return
+        }
+        // Burst: flash now, capture queued — never waits on the last shot.
+        viewModel.captureShot(liveMovie: livePhotoEnabled)
+        // On for one frame, then fade — both in one update would cancel out.
+        flash = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(30))
+            withAnimation(.easeOut(duration: 0.25)) { flash = false }
         }
     }
 }

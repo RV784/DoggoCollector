@@ -66,7 +66,9 @@ struct CareView: View {
 
     var body: some View {
         ZStack {
-            PackMeshBackground()
+            // No photos here, so it steps through a few app-palette moods
+            // every 1.5s instead of photo colours.
+            LivingBackground(cycling: BackgroundPalette.careCycle)
 
             if hasLocationPermission && isWide {
                 // Unfolded Duo: a big map + Apple's place card for the

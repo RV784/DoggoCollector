@@ -108,7 +108,9 @@ struct PosterEditView: View {
                     Button { withAnimation(.easeOut(duration: 0.2)) { poster.numberVisible.toggle() } } label: {
                         toolLabel(HStack(spacing: 5) {
                             Image(systemName: poster.numberVisible ? "phone.fill" : "qrcode")
+                                .contentTransition(.symbolEffect(.replace))
                             Text(poster.numberVisible ? "Number" : "QR")
+                                .contentTransition(.interpolate)
                         })
                     }
                     .buttonStyle(.plain)
@@ -245,6 +247,8 @@ private struct PosterAddLineSheet: View {
                     poster.content.freeLine = text
                 }
             Text("\(text.count)/90").font(DoggoTextStyle.caption).foregroundStyle(DoggoColor.inkMuted)
+                .contentTransition(.numericText(value: Double(text.count)))
+                .animation(.snappy, value: text.count)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             Spacer()
         }

@@ -59,7 +59,7 @@ struct CarePlaceDetailSheet: View {
         }
         .padding(DoggoSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.height(300)])
         .presentationDragIndicator(.visible)
     }

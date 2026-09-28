@@ -23,7 +23,7 @@ struct WardsScreen: View {
                 .padding(DoggoSpacing.lg)
                 .doggoReadableWidth()
         }
-        .background(DoggoColor.cream)
+        .background { LivingBackground() }
         .navigationBarBackButtonHidden(true)
         .navigationTitle("Guardian Wards")
         .navigationBarTitleDisplayMode(.inline)

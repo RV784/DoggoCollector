@@ -89,7 +89,7 @@ struct TodaysCareView: View {
 
     var body: some View {
         ZStack {
-            DoggoColor.sheetCream.ignoresSafeArea()
+            LivingBackground()
 
             if rows.isEmpty {
                 emptyState

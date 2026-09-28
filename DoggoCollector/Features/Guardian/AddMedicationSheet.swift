@@ -53,7 +53,7 @@ struct AddMedicationSheet: View {
             case .notifAsk: notifAskStep
             }
         }
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.height(640)])
         .presentationDragIndicator(.visible)
         .onAppear(perform: populateIfEditing)

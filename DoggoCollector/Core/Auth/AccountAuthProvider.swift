@@ -47,14 +47,14 @@ final class AccountAuthProvider: AuthProviding {
     var isSignedIn: Bool { userID != nil }
 
     /// Whether the app gates on a real sign-in. Off until the backend exists,
-    /// and off on the Simulator (see `bypassesSignIn`).
+    /// and off on the Simulator unless launched with `-requireSignIn` (see `bypassesSignIn`).
     var requiresSignIn: Bool { SupabaseService.client != nil && !Self.bypassesSignIn }
 
     /// The Simulator skips sign-in: the app runs as if no backend were
     /// configured — Welcome → username → Pack, nothing uploaded — so the rest
-    /// of the app can be exercised without Apple/Google accounts on the
-    /// simulator. Launch with `-requireSignIn` (Xcode: Edit Scheme → Run →
-    /// Arguments) to test the real flow there anyway. Never on a device.
+    /// of the app can be exercised without Apple/Google accounts. Launch with
+    /// `-requireSignIn` (Xcode: Edit Scheme → Run → Arguments) to test the real
+    /// flow there. Never on a device.
     static var bypassesSignIn: Bool {
         #if targetEnvironment(simulator)
         return !ProcessInfo.processInfo.arguments.contains("-requireSignIn")

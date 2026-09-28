@@ -29,6 +29,7 @@ struct CardDetailView: View {
     @State private var showHandoverOffer = false
     @State private var toastMessage: String?
     @State private var detailTab: DetailTab = .dossier
+    @State private var dogPalette: BackgroundPalette?
 
     private var serialText: String {
         "#" + String(format: "%03d", dog.serialNumber)
@@ -41,7 +42,12 @@ struct CardDetailView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            DoggoColor.cream.ignoresSafeArea()
+            LivingBackground(palette: dogPalette ?? .sunny)
+                // Tinted with this dog's own colours once they've been read
+                // out of its photos (DogPalette); the default until then.
+                .task(id: "\(dog.coverCacheKey)-\(dog.sortedPhotos.count)") {
+                    dogPalette = await DogPalette.palette(for: dog)
+                }
 
             VStack(spacing: 0) {
                 ScrollView {
@@ -122,7 +128,7 @@ struct CardDetailView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 circleButton(dog.isFavorite ? "Unfavourite" : "Favourite", dog.isFavorite ? "heart.fill" : "heart", tint: DoggoColor.heartPink) {
-                    dog.isFavorite.toggle()
+                    withAnimation(.snappy) { dog.isFavorite.toggle() }
                 }
             }
         }
@@ -284,6 +290,7 @@ struct CardDetailView: View {
         Button(action: action) {
             Label(title, systemImage: systemName)
                 .labelStyle(.iconOnly)
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(tint)
         }
     }

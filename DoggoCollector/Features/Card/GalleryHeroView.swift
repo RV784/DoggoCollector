@@ -102,6 +102,8 @@ struct GalleryHeroView: View {
                         .font(.system(size: 13, weight: .semibold))
                     Text("\(photoCount) \(photoCount == 1 ? "Item" : "Items")")
                         .font(DoggoTextStyle.bodySemibold)
+                        .contentTransition(.numericText(value: Double(photoCount)))
+                        .animation(.snappy, value: photoCount)
                 }
                 .foregroundStyle(.white.opacity(0.9))
                 .shadow(color: .black.opacity(0.3), radius: 6, y: 1)

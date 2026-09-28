@@ -3,8 +3,9 @@
 //  DoggoCollector
 //
 //  Transcodes a raw AVCapture live-photo movie (sensor-ish resolution,
-//  ~2-4MB for ~3s) into a square, downscaled, silent HEVC .mov matching
-//  croppedToSquare()'s crop exactly, so the still and its moving companion
+//  ~2-4MB for ~3s) into a downscaled, silent HEVC .mov that keeps the full
+//  3:4 frame — the still keeps it too (decision #44; both were square
+//  crops before), so the still and its moving companion
 //  frame identically wherever they're shown together — ~0.7-1.0MB per
 //  catch instead of storing the raw capture verbatim. A live-photo movie
 //  is presentation-only enrichment (the catch is already saved by the time
@@ -86,22 +87,19 @@ enum LivePhotoMovieProcessor {
             throw TranscodeError.invalidGeometry
         }
 
-        // Scale so the *shorter* oriented dimension maps to outputSide,
-        // then center — the same center-crop croppedToSquare() applies to
-        // the still, so the two frame identically.
+        // Scale so the *shorter* oriented dimension maps to outputSide and
+        // keep the FULL frame (3:4 portrait off the sensor) — the still keeps
+        // its full viewfinder frame too since decision #44, so the two frame
+        // identically. Dimensions rounded to even: H.264/HEVC need it.
         let shorterSide = min(orientedSize.width, orientedSize.height)
         let scale = outputSide / shorterSide
-        let scaledSize = CGSize(width: orientedSize.width * scale, height: orientedSize.height * scale)
-        let centerTransform = CGAffineTransform(
-            translationX: (outputSide - scaledSize.width) / 2,
-            y: (outputSide - scaledSize.height) / 2
-        )
+        func even(_ v: CGFloat) -> CGFloat { (v / 2).rounded() * 2 }
+        let renderSize = CGSize(width: even(orientedSize.width * scale), height: even(orientedSize.height * scale))
         let layerTransform = preferredTransform
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(centerTransform)
 
         let composition = AVMutableVideoComposition()
-        composition.renderSize = CGSize(width: outputSide, height: outputSide)
+        composition.renderSize = renderSize
         // Copies source timing through rather than resampling to a fixed
         // rate — nominalFrameRate can report 0 in edge cases, hence the
         // fallback.
@@ -130,8 +128,8 @@ enum LivePhotoMovieProcessor {
 
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.hevc,
-            AVVideoWidthKey: Int(outputSide),
-            AVVideoHeightKey: Int(outputSide),
+            AVVideoWidthKey: Int(renderSize.width),
+            AVVideoHeightKey: Int(renderSize.height),
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitrate],
         ]
         let writerInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)

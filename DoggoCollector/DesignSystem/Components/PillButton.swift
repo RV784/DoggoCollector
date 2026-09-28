@@ -23,8 +23,14 @@ struct PillButton: View {
             HStack(spacing: DoggoSpacing.sm) {
                 if let systemImage {
                     Image(systemName: systemImage)
+                        .contentTransition(.symbolEffect(.replace))
                 }
+                // A title that changes in place morphs rather than cutting
+                // (it animates whenever the change is in an animated
+                // transaction — e.g. "Add Luna to your pack" → "Add 4 photos
+                // to Mochi").
                 Text(title)
+                    .contentTransition(.interpolate)
             }
             .font(DoggoTextStyle.bodySemibold)
             .frame(maxWidth: .infinity)

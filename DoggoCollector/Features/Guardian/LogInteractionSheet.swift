@@ -41,7 +41,7 @@ struct LogInteractionSheet: View {
 
             Spacer()
         }
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.height(350)])
         .presentationDragIndicator(.visible)
     }

@@ -22,7 +22,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            DoggoColor.cream.ignoresSafeArea()
+            LivingBackground()
 
             VStack(spacing: DoggoSpacing.xxl) {
                 Spacer(minLength: DoggoSpacing.xl)

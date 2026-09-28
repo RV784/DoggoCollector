@@ -15,7 +15,7 @@ struct ProfileView: View {
 
     var body: some View {
         ZStack {
-            DoggoColor.cream.ignoresSafeArea()
+            LivingBackground()
 
             VStack(spacing: DoggoSpacing.xl) {
                 ScoutMascot(expression: .idle, size: 100)

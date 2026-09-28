@@ -18,9 +18,6 @@ struct LivingShelterPass: View {
     /// First-ever open → play the entrance + a soft haptic; re-open → appear
     /// instantly. Either way the pass ends fully visible and stable.
     let runFullCeremony: Bool
-    var onClose: () -> Void = {}
-    var onShare: () -> Void = {}
-    var onPrint: () -> Void = {}
     /// Fired once, so the host can stamp `shelterPassIssuedAt`.
     var onIssued: () -> Void = {}
 
@@ -51,8 +48,9 @@ struct LivingShelterPass: View {
                     .padding(.bottom, 24)
             }
             .scrollIndicators(.hidden)
-            .safeAreaInset(edge: .top, spacing: 0) { topBar }
-            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
+            // Edge to edge: on iPhone Duo the system's vertical bar (close,
+            // print, share) floats OVER the pass rather than squeezing it.
+            .ignoresSafeArea(.container, edges: .horizontal)
         }
         .onAppear { tilt.start() }
         .onDisappear { tilt.stop() }
@@ -89,53 +87,8 @@ struct LivingShelterPass: View {
         onIssued()
     }
 
-    // MARK: - Chrome (Liquid Glass), inside the safe area
-
-    private var topBar: some View {
-        HStack {
-            Button(action: onClose) {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(DoggoColor.ink)
-                    .regularGlassCircleChrome(size: 40)
-            }
-            .buttonStyle(.plain)
-            Spacer()
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, DoggoSpacing.sm)
-        .padding(.bottom, DoggoSpacing.xs)
-    }
-
-    private var bottomBar: some View {
-        HStack {
-            // Print (left) — marigold-filled circle so the primary action reads.
-            Button(action: onPrint) {
-                Image(systemName: "printer.fill").font(.system(size: 19, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
-                    .background(LinearGradient(colors: [Color(hex: 0xFFB63A), DoggoColor.marigold],
-                                               startPoint: .top, endPoint: .bottom), in: Circle())
-                    .shadow(color: DoggoColor.marigoldDark.opacity(0.5), radius: 12, y: 6)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Print or save PDF")
-
-            Spacer()
-
-            // Share (right) — glass circle.
-            Button(action: onShare) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(DoggoColor.ink)
-                    .regularGlassCircleChrome(size: 54)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Share")
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, DoggoSpacing.sm)
-        .padding(.bottom, DoggoSpacing.xs)
-    }
+    // Chrome: Close, Print and Share are real toolbar items owned by the host
+    // (ShelterPassView), so on iPhone Duo they join the system's vertical bar.
 
     // MARK: - The paper pass
 

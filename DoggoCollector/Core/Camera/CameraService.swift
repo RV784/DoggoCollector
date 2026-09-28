@@ -142,6 +142,21 @@ final class CameraService: NSObject {
     /// reason. Guarded by `continuationLock`, like every field around it.)
     private var pipelineKeepAlive: CameraService?
 
+    /// Hooks the on-screen preview up to the session — on the SESSION queue,
+    /// never the main thread (decision #44). `-[AVCaptureVideoPreviewLayer
+    /// setSession:]` rebuilds the capture graph and blocks until it's done:
+    /// on the main thread that froze every main-actor job for as long as it
+    /// took (seconds on the Simulator, and on a phone it lands right when
+    /// the first shutter taps do), and earlier, inline in the morph's layout
+    /// pass, it pumped a nested runloop that crashed AttributeGraph (decision
+    /// #32). Serialised on the session queue it also can't race startRunning.
+    func attachPreviewLayer(_ layer: AVCaptureVideoPreviewLayer) {
+        nonisolated(unsafe) let layer = layer
+        sessionQueue.async { [session] in
+            layer.session = session
+        }
+    }
+
     func requestAccessAndConfigure() async {
         isAuthorized = await Self.requestAccess()
         guard isAuthorized else { return }
@@ -246,6 +261,10 @@ final class CameraService: NSObject {
             }
 
             let settings = AVCapturePhotoSettings()
+            // Speed over multi-frame processing: the catch flow is a burst
+            // (decision #43/#44), and a snappy shutter matters more than
+            // Deep-Fusion-grade detail on a dog that won't hold still.
+            settings.photoQualityPrioritization = .speed
             if let movieURL {
                 settings.livePhotoMovieFileURL = movieURL
                 if photoOutput.availableLivePhotoVideoCodecTypes.contains(.hevc) {

@@ -39,6 +39,8 @@ struct MedicalRecordsSection: View {
             HStack {
                 Text("MEDICAL RECORDS (\(dog.sortedMedicalRecords.count))")
                     .font(DoggoTextStyle.eyebrow)
+                    .contentTransition(.numericText(value: Double(dog.sortedMedicalRecords.count)))
+                    .animation(.snappy, value: dog.sortedMedicalRecords.count)
                     .foregroundStyle(DoggoColor.inkMuted)
                 Spacer()
                 Image(systemName: "chevron.right")

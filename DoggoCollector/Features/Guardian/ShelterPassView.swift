@@ -31,6 +31,46 @@ struct ShelterPassView: View {
     private let insightProvider: DogInsightProviding = FoundationModelsInsightProvider()
 
     var body: some View {
+        NavigationStack {
+            passContent
+                // Visible (so the close item renders) but transparent, so the
+                // light field stays full-bleed under it.
+                .toolbarBackground(.hidden, for: .navigationBar)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    // A real ToolbarItem, so iPhone Duo moves it into the
+                    // system's vertical bar. Plain icon — the bar supplies the
+                    // glass circle (never .glassCircleChrome() in a toolbar).
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { dismiss() } label: {
+                            Label("Close", systemImage: "xmark")
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(DoggoColor.ink)
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { printPass() } label: {
+                            Label("Print or save PDF", systemImage: "printer.fill")
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(DoggoColor.marigold)
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { sharePass() } label: {
+                            Label("Share", systemImage: "square.and.arrow.up")
+                                .labelStyle(.iconOnly)
+                                .foregroundStyle(DoggoColor.ink)
+                        }
+                    }
+                }
+        }
+        .task { await prepare() }
+        .sheet(isPresented: $showActivitySheet) {
+            if let pdfURL { ActivityView(activityItems: [pdfURL]) }
+        }
+    }
+
+    private var passContent: some View {
         ZStack {
             // The ceremony ignites from dark, so a black hold while the model
             // resolves transitions seamlessly into the light field coming up.
@@ -42,9 +82,6 @@ struct ShelterPassView: View {
                     // Play the staggered reveal every time the pass is opened,
                     // not just the first — the reveal is the point of the screen.
                     runFullCeremony: true,
-                    onClose: { dismiss() },
-                    onShare: { sharePass() },
-                    onPrint: { printPass() },
                     onIssued: {
                         guard dog.shelterPassIssuedAt == nil else { return }
                         dog.shelterPassIssuedAt = .now
@@ -52,12 +89,6 @@ struct ShelterPassView: View {
                     }
                 )
             }
-        }
-        // A printed document on a light field — full-bleed by design.
-        .doggoImmersiveSurface()
-        .task { await prepare() }
-        .sheet(isPresented: $showActivitySheet) {
-            if let pdfURL { ActivityView(activityItems: [pdfURL]) }
         }
     }
 

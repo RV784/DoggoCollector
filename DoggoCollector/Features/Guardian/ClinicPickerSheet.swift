@@ -48,7 +48,7 @@ struct ClinicPickerSheet: View {
 
             content
         }
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .task(id: searchText) {

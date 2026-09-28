@@ -43,7 +43,7 @@ struct AddMedicalRecordSheet: View {
             case .details: detailsStep
             }
         }
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.height(230)])
         .presentationDragIndicator(.visible)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
@@ -133,6 +133,8 @@ struct AddMedicalRecordSheet: View {
                 .background(DoggoColor.statusDoneBg, in: RoundedRectangle(cornerRadius: DoggoRadius.control))
             Text("\(pendingAttachments.count) photos/files attached")
                 .font(DoggoTextStyle.bodySemibold)
+                .contentTransition(.numericText(value: Double(pendingAttachments.count)))
+                .animation(.snappy, value: pendingAttachments.count)
                 .foregroundStyle(DoggoColor.ink)
             Spacer(minLength: 0)
         }

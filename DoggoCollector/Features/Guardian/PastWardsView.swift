@@ -19,7 +19,7 @@ struct PastWardsView: View {
 
     var body: some View {
         ZStack {
-            DoggoColor.cream.ignoresSafeArea()
+            LivingBackground()
 
             VStack(alignment: .leading, spacing: DoggoSpacing.lg) {
                 VStack(alignment: .leading, spacing: DoggoSpacing.xs) {

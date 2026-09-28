@@ -74,7 +74,7 @@ struct GuardianPledgeSheet: View {
             scrollingBody
             footer
         }
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)   // the design draws its own
         .task { await runEntrance() }

@@ -41,7 +41,7 @@ struct HandoverOfferSheet: View {
             content
         }
         .padding(DoggoSpacing.xl)
-        .background(DoggoColor.cream.ignoresSafeArea())
+        .background { LivingBackground() }
         .presentationDetents([.height(420)])
         .presentationDragIndicator(.visible)
         .onAppear {

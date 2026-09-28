@@ -25,6 +25,8 @@ struct SettingsView: View {
 
     var body: some View {
         settingsList
+            .scrollContentBackground(.hidden)
+            .background { LivingBackground() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(true)

@@ -46,6 +46,12 @@ struct DogGalleryView: View {
 
     private enum Surface { case gallery, camera }
     @State private var surface: Surface = .gallery
+    /// One palette per on-screen photo; the background steps through them.
+    @State private var photoPalettes: [BackgroundPalette] = []
+    /// Photos currently on screen (mosaic tiles ≥40% visible, plus the cover
+    /// while the hero shows) — the background takes its colours from these.
+    @State private var visiblePhotoIDs: Set<UUID> = []
+    @State private var heroVisible = true
     /// The live feed mounts only once the panel has finished growing. Keeping
     /// `AVCaptureSession` startup out of the morph's transaction is what stops
     /// it stuttering — and, on an earlier build, freezing outright.
@@ -122,15 +128,13 @@ struct DogGalleryView: View {
         return min(max(430, containerSize.height * 0.5), 560)
     }
 
-    /// The viewfinder's corners, device-concentric — the same shape, resolved
-    /// the same way, as CollectionView's panel, so the camera looks identical
-    /// whichever button opened it.
-    ///
-    /// The explicit minimum is load-bearing: a bare `ConcentricRectangle()`
-    /// has no concentric container to resolve against in a floating panel and
-    /// renders SQUARE. See CollectionView's `panelShape`.
-    private var galleryPanelShape: ConcentricRectangle {
-        ConcentricRectangle(corners: .concentric(minimum: .fixed(panelCornerRadius)))
+    /// The viewfinder's corners — the same fixed, device-concentric smooth
+    /// rounded rect as CollectionView's panel, so the camera looks identical
+    /// whichever button opened it. Fixed rather than `ConcentricRectangle`,
+    /// which re-resolves every frame of the morph and made it hitch — see
+    /// CollectionView's `panelShape`.
+    private var galleryPanelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous)
     }
 
     /// The same radius the Pack screen's viewfinder uses — one control, one
@@ -176,10 +180,20 @@ struct DogGalleryView: View {
     }
 
     private var photos: [DogPhoto] { dog.sortedPhotos }
+
+    /// The visible photos in gallery order, cover first while the hero shows.
+    private var paletteSourcePhotos: [DogPhoto] {
+        let all = photos
+        let cover = heroVisible ? all.first(where: \.isCover) ?? all.first : nil
+        let tiles = all.filter { visiblePhotoIDs.contains($0.id) && $0.id != cover?.id }
+        return (cover.map { [$0] } ?? []) + tiles
+    }
+    private var paletteKey: String {
+        paletteSourcePhotos.map(\.id.uuidString).joined(separator: "|") + "#\(photos.count)"
+    }
     private var wardCount: Int {
         catches.filter { $0.isWard && !$0.receivedViaHandover }.count
     }
-    private var morphAnimation: Animation { .spring(response: 0.4, dampingFraction: 1.0, blendDuration: 0) }
     /// Slightly looser than the camera morph — this one carries many tiles at
     /// once and a stiff spring makes a crowd of them look mechanical.
     private var careAnimation: Animation { .spring(response: 0.55, dampingFraction: 0.86, blendDuration: 0) }
@@ -196,8 +210,19 @@ struct DogGalleryView: View {
         // Same fix, same reason, as CollectionView.
         GeometryReader { geo in
         ZStack(alignment: .bottom) {
-            DoggoColor.cream
-                .ignoresSafeArea()
+            LivingBackground(cycling: photoPalettes)
+                // Takes its colours from the photos currently on screen, one
+                // photo after another every ~1.5s (DogPalette), re-derived as
+                // the user scrolls — briefly debounced so a fling doesn't
+                // recompute for every tile.
+                .task(id: paletteKey) {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled else { return }
+                    let onScreen = paletteSourcePhotos
+                    photoPalettes = onScreen.isEmpty
+                        ? [await DogPalette.palette(for: dog)]
+                        : await DogPalette.palettesPerPhoto(onScreen)
+                }
                 // Probe rides the fixed background: reading it from the root
                 // let the bars' own layout feed back into the measurement.
                 .onBarEdgeChange { barEdge = $0 }
@@ -513,6 +538,7 @@ struct DogGalleryView: View {
             // the pane already has an explicit width, so no bleed.
             .padding(.leading, isSplitLayout ? 0 : -hInsets.leading)
             .padding(.trailing, isSplitLayout ? 0 : -hInsets.trailing)
+            .onScrollVisibilityChange(threshold: 0.3) { heroVisible = $0 }
     }
 
     private var mosaic: some View {
@@ -541,6 +567,9 @@ struct DogGalleryView: View {
         // The zoom transition's source: this tile is what the viewer enlarges
         // out of and shrinks back into.
         .matchedTransitionSource(id: photo.id, in: zoomNamespace)
+        .onScrollVisibilityChange(threshold: 0.4) { visible in
+            if visible { visiblePhotoIDs.insert(photo.id) } else { visiblePhotoIDs.remove(photo.id) }
+        }
         // Only the first few tiles carry the shared id — those are the
         // ones that physically fly into the stack (the Care transition).
         .matchedGeometryEffect(
@@ -628,6 +657,7 @@ struct DogGalleryView: View {
     private var careCircleButton: some View {
         Button(action: careAction) {
             Image(systemName: careGlyph)
+                .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(DoggoColor.marigold)
                 .glassCircleChrome(size: 58)
         }
@@ -809,35 +839,42 @@ struct DogGalleryView: View {
             // Two sources under one id, in branches that are never both on
             // screen, is the pattern the Pack screen's pill uses: SwiftUI
             // interpolates from the outgoing one to the incoming one.
-            Color.black
-                .clipShape(galleryPanelShape)
+            // Shadow on this plain shape only — on the whole ZStack it
+            // re-rasterized the live feed's layer every frame of the morph.
+            galleryPanelShape
+                .fill(Color.black)
+                .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
                 .matchedGeometryEffect(id: "gallerySurface", in: morphNamespace)
 
             if showCameraFeed {
-                CameraView(
-                    onClose: { closeCamera() },
-                    galleryDog: dog,
-                    onAddedToGallery: {
-                        closeCamera()
-                        toastMessage = "Photo added to \(dog.name)'s gallery \u{2713}"
+                // Overlay on a flexible Color.clear: always exactly the panel's
+                // size, never grows it — see CollectionView's cameraPanel.
+                Color.clear
+                    .overlay {
+                        CameraView(
+                            onClose: { closeCamera() },
+                            galleryDog: dog,
+                            onAddedToGallery: {
+                                closeCamera()
+                                toastMessage = "Photo added to \(dog.name)'s gallery \u{2713}"
+                            }
+                        )
                     }
-                )
-                .clipShape(galleryPanelShape)
-                .transition(.opacity)
+                    .clipShape(galleryPanelShape)
+                    .transition(.opacity)
             }
         }
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 
     // MARK: - Actions
 
     private func openCamera() {
-        withAnimation(morphAnimation) { surface = .camera }
-        // Into the tail of the spring: the panel grows, then the feed fades up
-        // on top of it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+        withAnimation(DoggoMotion.cameraOpen) { surface = .camera }
+        // The panel grows, then — once the growth is visually complete — the
+        // feed fades up on top of it, so camera setup never costs a mid-morph frame.
+        DispatchQueue.main.asyncAfter(deadline: .now() + DoggoMotion.cameraOpenDuration * DoggoMotion.feedRevealFraction) {
             guard surface == .camera else { return }
-            withAnimation(.easeInOut(duration: 0.25)) { showCameraFeed = true }
+            withAnimation(DoggoMotion.feedReveal) { showCameraFeed = true }
         }
     }
 
@@ -851,7 +888,7 @@ struct DogGalleryView: View {
 
     private func closeCamera() {
         showCameraFeed = false
-        withAnimation(morphAnimation) { surface = .gallery }
+        withAnimation(DoggoMotion.cameraClose) { surface = .gallery }
     }
 
     private func setCareMode(_ on: Bool) {

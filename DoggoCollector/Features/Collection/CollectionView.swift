@@ -24,7 +24,14 @@ struct CollectionView: View {
 
     @Namespace private var morphNamespace
     @State private var surfaceState: SurfaceState = .idle
-    @State private var caughtDog: CaughtDog?
+    /// Dogs whose cards are on screen, and one background palette per photo
+    /// they're showing — the background steps through them (LivingBackground).
+    @State private var visibleDogIDs: Set<UUID> = []
+    @State private var packPalettes: [BackgroundPalette] = []
+    /// The finished burst waiting to be placed on the Gotcha screen
+    /// (decision #45) — nothing's saved until the user says who it is.
+    @State private var catchDraft: CatchDraft?
+    @State private var toastMessage: String?
     /// Gates the live camera feed so it appears only AFTER the pill has finished
     /// growing into the panel — the morph reads as "grow the button, then switch
     /// to the viewfinder." Also keeps all camera-session work out of the morph
@@ -162,27 +169,21 @@ struct CollectionView: View {
     /// what makes the expanded button evenly inset on all three sides.
     private var actionBarBottomInset: CGFloat { actionBarTrailingInset }
 
-    /// The camera panel's clip shape: device-concentric corners.
+    /// The camera panel's clip shape: a smooth (continuous) rounded rect at
+    /// the device-concentric radius — the display's own corner less the
+    /// panel's inset, read once from `DisplayMetrics`.
     ///
-    /// `ConcentricRectangle` is the right tool — it resolves its corners
-    /// against the enclosing container, accounting for the panel's own inset,
-    /// so the gap to the screen edge stays uniform on any device, including
-    /// both of iPhone Duo's displays (which have different corner radii).
-    ///
-    /// But it only resolves when something up the chain actually declares a
-    /// concentric container. This panel floats in a plain ZStack, so a bare
-    /// `ConcentricRectangle()` resolved to ZERO and rendered a square-cornered
-    /// viewfinder. Hence `.concentric(minimum:)`: take the real concentric
-    /// value when SwiftUI can resolve one, and never fall below the display's
-    /// own corner minus this panel's inset.
-    ///
-    /// Decision #32 avoided this shape after a crash and a frozen morph, but
-    /// neither was the shape's fault: the crash was `AVCaptureVideoPreviewLayer
-    /// .session` attached synchronously during the morph layout (now deferred a
-    /// runloop turn), and the freeze was camera work inside the morph
-    /// transaction (the feed now mounts ~0.34s after the growth finishes).
-    private var panelShape: ConcentricRectangle {
-        ConcentricRectangle(corners: .concentric(minimum: .fixed(panelCornerRadius)))
+    /// Deliberately a FIXED radius, not `ConcentricRectangle`: that shape
+    /// re-resolves its corners against the container on every layout pass,
+    /// and during the morph that's every frame — with the radius itself
+    /// shifting as the growing panel nears the screen edges. That's what made
+    /// the morph hitch just as it "took the shape" of the viewfinder. A
+    /// constant has nothing to resolve or settle. The pill wears the same
+    /// shape; a radius over half its height is clamped to half, so it still
+    /// renders as a capsule (and a circle when collapsed), and the clamp lifts
+    /// smoothly as it grows.
+    private var panelShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: panelCornerRadius, style: .continuous)
     }
 
     /// The display's own corner minus the panel's inset — a uniform gap to the
@@ -209,11 +210,10 @@ struct CollectionView: View {
 
     // Matches the reference morph: a fairly stiff, grounded spring — not the
     // softer springs used for ordinary UI feedback elsewhere in the app.
-    private let morphAnimation: Animation = .spring(response: 0.4, dampingFraction: 1.0, blendDuration: 0)
-    private let morphOpenAnimation: Animation = .spring(response: 0.45, dampingFraction: 1.0, blendDuration: 0)
-    // Camera panel → pill (dismiss). Its own, slightly slower spring — the
-    // default morphAnimation read as a bit too fast collapsing back down.
-    private let morphCloseAnimation: Animation = .spring(response: 0.5, dampingFraction: 1.0, blendDuration: 0)
+    // Ease-out curves shared with DogGalleryView's camera — see DoggoMotion.
+    private let morphAnimation: Animation = DoggoMotion.morph
+    private let morphOpenAnimation: Animation = DoggoMotion.cameraOpen
+    private let morphCloseAnimation: Animation = DoggoMotion.cameraClose
     // The pill↔circle collapse — a springy little bounce, its own animation
     // so it never entangles with the camera morph's transaction. The low
     // damping is what gives the settle its overshoot/bounce.
@@ -252,7 +252,14 @@ struct CollectionView: View {
             // what makes it a safe source of truth.
             GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                PackMeshBackground()
+                LivingBackground(cycling: packPalettes)
+                    .task(id: packPaletteKey) {
+                        // Debounced so a fling doesn't recompute per card.
+                        try? await Task.sleep(for: .milliseconds(250))
+                        guard !Task.isCancelled else { return }
+                        let photos = packPalettePhotos
+                        packPalettes = photos.isEmpty ? [] : await DogPalette.palettesPerPhoto(photos)
+                    }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: DoggoSpacing.xl) {
@@ -393,13 +400,16 @@ struct CollectionView: View {
                 // viewfinder continues the same morph chain straight into
                 // the card shown here, rather than cutting to a modal.
                 ZStack {
-                    if surfaceState == .celebration, let caughtDog {
+                    if surfaceState == .celebration, let catchDraft {
                         CatchCelebrationView(
-                            dog: caughtDog,
+                            draft: catchDraft,
+                            catches: catches,
                             morphNamespace: morphNamespace,
-                            onAddToPack: returnToIdle
+                            onFinish: finishCatch
                         )
-                        .ignoresSafeArea()
+                        // Not ignoring the safe area: only its background
+                        // bleeds; the content stays clear of the nav bar and,
+                        // on iPhone Duo, the system's vertical bar.
                     }
                 }
             }
@@ -443,23 +453,40 @@ struct CollectionView: View {
             // vertical axis.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: MapDestination()) {
-                        Label("Map", systemImage: "mappin")
+                if surfaceState == .celebration {
+                    // The Gotcha screen's own way out — nothing's saved yet,
+                    // so this throws the burst away. A real toolbar item, so
+                    // on iPhone Duo it moves into the system's vertical bar
+                    // like every other bar control (decision #46). Map and
+                    // Care step aside while it's up.
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button { finishCatch(.discarded) } label: {
+                            Label("Discard photos", systemImage: "xmark")
+                                .labelStyle(.iconOnly)
+                        }
+                        .tint(DoggoColor.ink)
                     }
-                    .tint(DoggoColor.marigold)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink(value: CareDestination()) {
-                        Label("Care", systemImage: "pawprint.fill")
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: MapDestination()) {
+                            Label("Map", systemImage: "mappin")
+                        }
+                        .tint(DoggoColor.marigold)
                     }
-                    .tint(DoggoColor.marigold)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink(value: CareDestination()) {
+                            Label("Care", systemImage: "pawprint.fill")
+                        }
+                        .tint(DoggoColor.marigold)
+                    }
                 }
             }
             // Restore left-edge swipe-back on every pushed screen — all of
             // them hide the system back button, which otherwise kills the
             // gesture. Map opts out (see InteractiveSwipeBack.isSuppressed).
             .enableInteractiveSwipeBack()
+            // "3 photos added to Pepper ✓" after a burst goes to an existing dog.
+            .toast(message: $toastMessage)
             // The gallery replaces CardDetailView as a tapped dog's screen.
             // CardDetailView is retained in the codebase (Scout's Sniff and
             // the insight panel get repurposed from it later), just no longer
@@ -574,6 +601,7 @@ struct CollectionView: View {
                         ForEach(activeWards) { dog in
                             NavigationLink(value: dog) { wardCard(dog) }
                                 .buttonStyle(ScalePressButtonStyle())
+                                .onScrollVisibilityChange(threshold: 0.4) { trackVisibility(dog, $0) }
                         }
                     }
                     .padding(.horizontal, DoggoSpacing.lg)
@@ -624,6 +652,8 @@ struct CollectionView: View {
                 .font(.system(size: 11, weight: .semibold))
             Text(count == 1 ? "1 dose due" : "\(count) doses due")
                 .font(DoggoTextStyle.caption)
+                .contentTransition(.numericText(value: Double(count)))
+                .animation(.snappy, value: count)
         }
         .foregroundStyle(DoggoColor.statusAttnAccent)
         .padding(.horizontal, DoggoSpacing.sm)
@@ -653,9 +683,27 @@ struct CollectionView: View {
                         )
                     }
                     .buttonStyle(.plain)
+                    .onScrollVisibilityChange(threshold: 0.4) { trackVisibility(dog, $0) }
                 }
             }
         }
+    }
+
+    // MARK: - Background colours from the cards on screen
+
+    private func trackVisibility(_ dog: CaughtDog, _ visible: Bool) {
+        if visible { visibleDogIDs.insert(dog.id) } else { visibleDogIDs.remove(dog.id) }
+    }
+
+    /// The photos the on-screen cards are cycling through (first two of each
+    /// visible dog's gallery), in pack order, capped at 12.
+    private var packPalettePhotos: [DogPhoto] {
+        Array(catches.filter { visibleDogIDs.contains($0.id) }
+            .flatMap { $0.sortedPhotos.prefix(2) }
+            .prefix(12))
+    }
+    private var packPaletteKey: String {
+        packPalettePhotos.map(\.id.uuidString).joined(separator: "|")
     }
 
     /// One card + a peek of the next, so the carousel reads as scrollable.
@@ -770,6 +818,8 @@ struct CollectionView: View {
                             .background(DoggoColor.logMedBg, in: RoundedRectangle(cornerRadius: 8))
                         Text(dosesDueTodayCount == 1 ? "1 dose due today" : "\(dosesDueTodayCount) doses due today")
                             .font(DoggoTextStyle.bodySemibold)
+                            .contentTransition(.numericText(value: Double(dosesDueTodayCount)))
+                            .animation(.snappy, value: dosesDueTodayCount)
                             .foregroundStyle(DoggoColor.ink)
                         Image(systemName: "arrow.right")
                             .font(.system(size: 12, weight: .bold))
@@ -788,8 +838,11 @@ struct CollectionView: View {
 
     private var cameraPanel: some View {
         ZStack {
-            Color.black
-                .clipShape(panelShape)
+            // The shadow rides this plain shape, not the whole panel — on the
+            // ZStack it re-rasterized the live feed's layer every frame.
+            panelShape
+                .fill(Color.black)
+                .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
                 .matchedGeometryEffect(id: "catchSurface", in: morphNamespace)
 
             // Mounted only once the growth is finished (showCameraFeed) — the
@@ -797,24 +850,34 @@ struct CollectionView: View {
             // on top of it. Delaying the mount also keeps the AVCaptureSession
             // startup entirely out of the morph animation.
             if showCameraFeed {
-                CameraView(
-                    onClose: closeCamera,
-                    onCaught: handleCaught
-                )
-                .clipShape(panelShape)
-                .transition(.opacity)
+                // An overlay on a flexible Color.clear is proposed exactly the
+                // panel's size and can never grow it. As a plain ZStack child
+                // the camera's content (bracket + safety tip + bars) could ask
+                // for more height than the 4:3 panel on a narrower phone, grow
+                // the stack past its frame, and eat the bottom margin.
+                Color.clear
+                    .overlay {
+                        CameraView(
+                            onClose: closeCamera,
+                            onCaught: handleCaught,
+                            // The stack's thumbnails fly into the Gotcha deck
+                            // on the same namespace as the rest of the morph.
+                            shotNamespace: morphNamespace
+                        )
+                    }
+                    .clipShape(panelShape)
+                    .transition(.opacity)
             }
         }
-        .shadow(color: .black.opacity(0.25), radius: 24, y: 8)
     }
 
     private func openCamera() {
         withAnimation(morphOpenAnimation) { surfaceState = .camera }
-        // Reveal the viewfinder as the panel finishes growing — slightly into
-        // the tail of the spring so the live feed comes up a touch sooner.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+        // Mount the live feed only once the growth is visually complete, so
+        // the camera view's setup never costs a frame mid-morph.
+        DispatchQueue.main.asyncAfter(deadline: .now() + DoggoMotion.cameraOpenDuration * DoggoMotion.feedRevealFraction) {
             guard surfaceState == .camera else { return }
-            withAnimation(.easeInOut(duration: 0.25)) { showCameraFeed = true }
+            withAnimation(DoggoMotion.feedReveal) { showCameraFeed = true }
         }
     }
 
@@ -823,10 +886,32 @@ struct CollectionView: View {
         withAnimation(morphCloseAnimation) { surfaceState = .idle }
     }
 
-    private func handleCaught(_ dog: CaughtDog) {
-        caughtDog = dog
-        showCameraFeed = false
-        withAnimation(morphAnimation) { surfaceState = .celebration }
+    private func handleCaught(_ draft: CatchDraft) {
+        catchDraft = draft
+        // The feed stays mounted into the transition: its shot-stack
+        // thumbnails are the geometry the Gotcha deck's cards fly out of
+        // (decision #43). Hiding it first, outside the animation, removed
+        // them un-animated — the photos blinked out and the empty black
+        // panel sat there until the celebration appeared. The panel leaves
+        // with `surfaceState` anyway; reset the flag once it has.
+        withAnimation(morphAnimation) {
+            surfaceState = .celebration
+        } completion: {
+            showCameraFeed = false
+        }
+    }
+
+    private func finishCatch(_ outcome: CatchCelebrationView.Outcome) {
+        switch outcome {
+        case .addedNew:
+            returnToIdle()
+        case .addedTo(let dog, let count):
+            returnToIdle()
+            toastMessage = count == 1 ? "Added to \(dog.name) \u{2713}" : "\(count) photos added to \(dog.name) \u{2713}"
+        case .discarded:
+            catchDraft?.discard()
+            withAnimation(morphAnimation) { surfaceState = .idle }
+        }
     }
 
     private func returnToIdle() {
