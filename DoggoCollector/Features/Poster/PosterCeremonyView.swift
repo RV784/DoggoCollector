@@ -2,21 +2,24 @@
 //  PosterCeremonyView.swift
 //  DoggoCollector
 //
-//  The 4.5-second assembly — the loading state for the trait pass, made worth
-//  watching. Every photo scatters in, orbits, collapses into a deck, the dog
-//  lifts out, the colour floods up, and the poster builds itself band by band,
-//  landing exactly where PosterView shows it. Timings/easings/haptics are the
-//  design's own (~/Documents/poster_maker_design_extract.md):
+//  The ~5.3-second assembly — the loading state for the trait pass, made worth
+//  watching. The dog's photos fly off the pre-flight grid into a ring, orbit,
+//  gather into a deck, and the dog lifts out; the colour floods up and the
+//  poster builds itself band by band. Timings, easings and haptics are the v2
+//  design's (poster_maker_design_extract.md), slowed slightly for admiration:
 //
-//    swarm flyOrbit 2900ms · converge flash @2050 · heroLift @2240 ·
-//    washUp @2880 · polaroid peel @3120/3230 · kicker slam @3520 ·
-//    name slam @3640 (the climax haptic) · chips pop @3860/3940/4020 ·
-//    block @4060 · bar @4180 · signature @4320 · progress 4500 · done @4750.
+//    orbit 0.55→1.90 · converge flash 1.90 · deck lands 2.15 · hero lifts 2.24
+//    · wash 2.88 · polaroids peel 3.12 / 3.23 · kicker slams 3.55 · name slams
+//    3.77 (the climax haptic) · chips 4.07 / 4.20 / 4.33 · facts 4.43 · contact
+//    4.60 · footer 4.77 · settle 5.02 · done 5.30.
 //
-//  Reliability first (standing user feedback): the whole thing is driven by a
-//  single monotonic `.task` timeline flipping one-way flags — no repeatForever,
-//  nothing that can fade back out. The real PosterView cross-fades in at the
-//  end, so the hand-off to the editor is a no-op.
+//  It builds the REAL poster: PosterView driven by a `PosterReveal`, so the
+//  last frame of the ceremony is the finished poster — nothing cross-fades
+//  over a look-alike, and the two can't drift apart. The card sits in the
+//  shared PosterStage from the first frame, exactly where the editor shows it.
+//
+//  Reliability first (standing user feedback): one monotonic `.task` timeline
+//  flipping flags forward — no repeatForever, nothing that can fade back out.
 //
 
 import SwiftUI
@@ -25,34 +28,41 @@ struct PosterCeremonyView: View {
     struct SwarmTile: Identifiable { let id: UUID; let image: UIImage? }
 
     let model: PosterRenderModel
-    /// The dog's photos, flying in — carried with their ids so each tile can
-    /// matched-geometry from its exact pre-flight grid cell into the orbit.
+    /// Where the card sits — the same stage the editor uses.
+    let stage: PosterStage
+    /// The dog's photos, carried with their ids so each tile can
+    /// matched-geometry from its exact pre-flight grid cell into the ring.
     let swarmTiles: [SwarmTile]
     /// Shared with PosterPreflightView's grid so the flight is one continuous
     /// element, not a cross-fade.
     var tileNS: Namespace.ID
+    /// For the side panel's running commentary (split and tabletop poses).
+    var dogName: String = ""
+    var photoCount: Int = 0
+    /// What Scout reads off the photos, ticked off as the ring orbits.
+    var readings: [String] = []
     var reduceMotion: Bool
-    var onSkip: () -> Void
     var onFinished: () -> Void
 
     // Swarm: the ring the grid photos fly into, then rotate and collapse.
-    @State private var swarmR: CGFloat = 150      // ring radius; → 0 to converge
+    @State private var swarmR: CGFloat = 150      // ring radius (poster points); → 0 to converge
     @State private var orbitAngle: Double = 0     // ring rotation (the orbit)
     @State private var swarmFade = false          // fades as the dog lifts out
-    // Monotonic entrance flags — set once, never reset.
+    /// The ring orbits the card's centre; as it collapses, the deck slides to
+    /// where the hero lands (off-centre in the photo-led trio).
+    @State private var gatherAtHero = false
     @State private var flashIn = false
-    @State private var heroIn = false
-    @State private var washIn = false
-    @State private var peelL = false
-    @State private var peelR = false
-    @State private var kickerIn = false
-    @State private var nameIn = false
-    @State private var chip = [false, false, false]
-    @State private var blockIn = false
-    @State private var barIn = false
-    @State private var sigIn = false
-    @State private var realPosterIn = false
     @State private var bgGround = false
+    /// The poster's bands, revealed one at a time.
+    @State private var reveal = PosterReveal.hidden(reduceMotion: false)
+    @State private var controlsGone = false
+    /// How many readings have ticked; then "building", then "ready".
+    @State private var readCount = 0
+    /// The commentary arrives once the pre-flight has finished leaving, so
+    /// the two never overlap mid-swap.
+    @State private var listIn = false
+    @State private var building = false
+    @State private var ready = false
     @State private var progress: CGFloat = 0
     @State private var didFinish = false
 
@@ -64,117 +74,136 @@ struct PosterCeremonyView: View {
     @State private var hSuccess = false
 
     private var a: PosterAccent { model.accent }
-    private let W = PosterView.width
-    private let H = PosterView.height
-    private let centerY: CGFloat = 0.44 * PosterView.height
 
     var body: some View {
-        GeometryReader { geo in
-            // Fit width, anchored to the TOP — the exact same frame the editor
-            // uses, so the card is at its final full-screen position from the
-            // first frame and never moves when the ceremony hands off.
-            let scale = geo.size.width / W
-            ZStack(alignment: .top) {
-                (bgGround ? (a.grounds.last ?? DoggoColor.cream) : Color(hex: 0x17120E))
-                    .ignoresSafeArea()
+        ZStack(alignment: .topLeading) {
+            backdrop
 
-                canvas
-                    .frame(width: W, height: H)
-                    .scaleEffect(scale, anchor: .top)
-                    .frame(width: geo.size.width, height: H * scale, alignment: .top)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .ignoresSafeArea(edges: .top)
+            // The pre-flight's dark photo card stays put until the colour
+            // floods it, so the photos orbit on the very card they left.
+            if stage.isStudioLayout {
+                RoundedRectangle(cornerRadius: stage.cornerRadius, style: .continuous)
+                    .fill(Color(hex: 0x241D17))
+                    .overlay(RoundedRectangle(cornerRadius: stage.cornerRadius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.06), lineWidth: 1))
+                    .opacity(bgGround ? 0 : 1)
+                    .placed(in: stage.posterRect)
+            }
 
-                // Skip (screen-level, crisp) — cross-fades to the finished poster.
-                VStack {
-                    HStack {
-                        Spacer()
-                        Button(action: skip) {
-                            Text("Skip")
-                                .font(PosterFont.nunito(13, weight: .extraBold))
-                                .foregroundStyle(PosterPurpose.cream)
-                                .padding(.horizontal, 15).padding(.vertical, 7)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 1))
-                        }
-                        .opacity(realPosterIn ? 0 : 1)
-                    }
-                    .padding(.horizontal, 18).padding(.top, 8)
-                    Spacer()
-                }
+            // Beside the card, what's happening: Scout reading the photos.
+            if stage.mode == .split || stage.mode == .tabletop {
+                PosterReadingList(dogName: dogName, photoCount: photoCount, readings: readings,
+                                  readCount: readCount, building: building, ready: ready, onLight: bgGround)
+                    .opacity(listIn && !controlsGone ? 1 : 0)
+                    .placed(in: stage.controlsRect)
+            }
 
-                // Progress bar pinned to the bottom.
-                VStack {
-                    Spacer()
-                    GeometryReader { g in
-                        Rectangle().fill(PosterPurpose.cream.opacity(0.14))
-                            .overlay(alignment: .leading) {
-                                Rectangle().fill(DoggoColor.marigold)
-                                    .frame(width: g.size.width * progress)
-                            }
-                    }
-                    .frame(height: 3)
-                    .opacity(realPosterIn ? 0 : 1)
+            // The card is at its final position from the first frame, and
+            // never moves when the ceremony hands off.
+            PosterCard(stage: stage, accent: a, groundOpacity: bgGround ? 1 : 0) {
+                ZStack(alignment: .topLeading) {
+                    PosterView(model: model, reveal: reveal)
+                    flashLayer
                 }
             }
+
+            // The swarm flies in screen space (not inside the card) so photos
+            // leaving grid cells outside the card — the right pane, the bottom
+            // half — aren't clipped mid-flight.
+            swarmLayer
+
+            progressBar
+            skipButton
         }
+        .ignoresSafeArea()
         .sensoryFeedback(.impact(weight: .light), trigger: hLight)
         .sensoryFeedback(.impact(weight: .heavy, intensity: 0.7), trigger: hRigid)
         .sensoryFeedback(.impact(weight: .light, intensity: 0.6), trigger: hSoft)
         .sensoryFeedback(.impact(weight: .heavy, intensity: 1.0), trigger: hHeavy)
         .sensoryFeedback(.success, trigger: hSuccess)
+        .onAppear { reveal.reduceMotion = reduceMotion }
         .task { await run() }
     }
 
-    // MARK: - Canvas
-
-    private var canvas: some View {
-        ZStack(alignment: .topLeading) {
-            // Assembly bands (simplified — the real PosterView cross-fades over
-            // them at the end, so this is the build-up, not the final artifact).
-            washGround
-            heroLayer
-            if model.layout != .photoLed { polaroidLayer }
-            kickerLayer
-            nameLayer
-            chipLayer
-            blockLayer
-            barLayer
-            sigLayer
-
-            // Swarm rides above the assembly until it fades out on its own.
-            swarmLayer
-
-            // Converge flash — the single soft pulse as the deck lands.
-            flashLayer
-
-            // The finished poster, cross-faded in at ~4.4s.
-            PosterView(model: model)
-                .opacity(realPosterIn ? 1 : 0)
+    /// Dark while the photos orbit; floods to the poster's ground with the wash.
+    private var backdrop: some View {
+        ZStack {
+            Color(hex: 0x17120E)
+            Group {
+                if stage.isStudioLayout {
+                    PosterStageBackdrop(accent: a)
+                } else {
+                    PosterPhoneBackdrop(accent: a, posterRect: stage.posterRect)
+                }
+            }
+            .opacity(bgGround ? 1 : 0)
         }
-        .frame(width: W, height: H)
-        .clipped()
+        .ignoresSafeArea()
+    }
+
+    // Skip sits where its successor lands once the poster is built.
+    private var skipButton: some View {
+        Button(action: skip) {
+            Text("Skip")
+                .font(PosterFont.nunito(13, weight: .extraBold))
+                .foregroundStyle(PosterPurpose.cream)
+                .padding(.horizontal, 15).padding(.vertical, 7)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.3), lineWidth: 1))
+        }
+        .fixedSize()
+        .opacity(controlsGone ? 0 : 1)
+        .position(stage.skipCenter)
+    }
+
+    @ViewBuilder
+    private var progressBar: some View {
+        let track = Capsule().fill(PosterPurpose.cream.opacity(0.2))
+            .overlay(alignment: .leading) {
+                GeometryReader { g in
+                    Capsule().fill(DoggoColor.marigold).frame(width: g.size.width * progress)
+                }
+            }
+            .opacity(controlsGone ? 0 : 1)
+        if stage.isStudioLayout {
+            // A thin capsule along the card's foot.
+            let r = stage.posterRect
+            track.frame(width: r.width - 48, height: 3)
+                .offset(x: r.minX + 24, y: r.maxY - 14)
+        } else {
+            track.frame(width: stage.screen.width - 40, height: 3)
+                .offset(x: 20, y: stage.screen.height - stage.insets.bottom - 6)
+        }
     }
 
     // MARK: - Swarm
 
     private var swarmLayer: some View {
         let n = max(1, swarmTiles.count)
-        return ZStack {
+        let r = stage.posterRect
+        let s = stage.scale
+        // Ring centred where the dog will lift out of the deck.
+        let hero = PosterView.heroCentre(model.purpose, layout: model.layout)
+        let orbitX = gatherAtHero ? hero.x : PosterView.width / 2
+        let centre = CGPoint(x: r.minX + orbitX * s, y: r.minY + hero.y * s)
+        return ZStack(alignment: .topLeading) {
+            Color.clear
             ForEach(Array(swarmTiles.enumerated()), id: \.element.id) { i, tile in
                 let base = (Double(i) / Double(n)) * 2 * .pi
                 // Slight per-tile radius jitter so the ring reads organic, not
                 // mechanical.
-                let rx = swarmR * (1 + Double((i * 13) % 7 - 3) / 55)
-                let ry = swarmR * 1.05 * (1 + Double((i * 17) % 7 - 3) / 55)
+                let rx = swarmR * s * (1 + Double((i * 13) % 7 - 3) / 55)
+                let ry = swarmR * s * 1.05 * (1 + Double((i * 17) % 7 - 3) / 55)
                 let ang = base + orbitAngle
                 swarmTile(tile)
-                    .position(x: W / 2 + cos(ang) * rx, y: centerY + sin(ang) * ry)
+                    .position(x: centre.x + cos(ang) * rx, y: centre.y + sin(ang) * ry)
             }
         }
-        .frame(width: W, height: H)
         .allowsHitTesting(false)
     }
+
+    /// Tiles keep a readable size on the smallest cards.
+    private var tileScale: CGFloat { min(max(stage.scale, 0.7), 1) }
 
     @ViewBuilder
     private func swarmTile(_ tile: SwarmTile) -> some View {
@@ -201,12 +230,13 @@ struct PosterCeremonyView: View {
                                                 startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
-        .frame(width: 92, height: 112)
+        .frame(width: 92 * tileScale, height: 112 * tileScale)
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(PosterPurpose.cream.opacity(0.92), lineWidth: 3))
         .shadow(color: .black.opacity(0.5), radius: 12, y: 11)
     }
 
+    /// Converge flash — the single soft pulse as the deck lands (poster space).
     @ViewBuilder
     private var flashLayer: some View {
         if flashIn && !reduceMotion {
@@ -226,229 +256,74 @@ struct PosterCeremonyView: View {
                     CubicKeyframe(2.4, duration: 0.62)
                 }
             }
-            .position(x: W / 2, y: centerY)
+            .position(PosterView.heroCentre(model.purpose, layout: model.layout))
             .allowsHitTesting(false)
         }
     }
 
-    // MARK: - Assembly bands
-
-    private var washGround: some View {
-        Rectangle().fill(a.groundGradient)
-            .frame(width: W, height: H)
-            .scaleEffect(x: 1, y: washIn ? 1 : (reduceMotion ? 1 : 0.001), anchor: .bottom)
-            .opacity(washIn ? 1 : 0)
-    }
-
-    @ViewBuilder
-    private var heroLayer: some View {
-        let hm: (top: CGFloat, height: CGFloat) = {
-            switch model.purpose {
-            case .missing: return (190, 322)
-            case .found: return (216, 296)
-            case .adopt: return (292, 220)
-            }
-        }()
-        heroBody
-            .frame(width: 404, height: hm.height)
-            .clipShape(RoundedRectangle(cornerRadius: 28))
-            .shadow(color: a.deep.opacity(0.3), radius: 14, y: 15)
-            .modifier(HeroLift(shown: heroIn, reduce: reduceMotion))
-            .place((W - 404) / 2, hm.top, w: 404)
-    }
-
-    @ViewBuilder
-    private var heroBody: some View {
-        if let hero = model.hero {
-            Image(uiImage: hero).resizable().aspectRatio(contentMode: .fit)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        } else {
-            RoundedRectangle(cornerRadius: 28)
-                .fill(LinearGradient(colors: [.white.opacity(0.55), a.tint.opacity(0.5)], startPoint: .top, endPoint: .bottom))
-                .overlay(Image(systemName: "pawprint.fill").font(.system(size: 60)).foregroundStyle(a.accent.opacity(0.25)))
-        }
-    }
-
-    private var polaroidLayer: some View {
-        let top: CGFloat = 302
-        let pw: CGFloat = 150
-        return ZStack(alignment: .topLeading) {
-            polaroid(0).rotationEffect(.degrees(peelL || reduceMotion ? -7 : 0))
-                .modifier(Peel(shown: peelL, dx: 96, dy: -150, reduce: reduceMotion))
-                .place(16, top, w: pw, align: .leading)
-            polaroid(1).rotationEffect(.degrees(peelR || reduceMotion ? 6.5 : 0))
-                .modifier(Peel(shown: peelR, dx: -96, dy: -164, reduce: reduceMotion))
-                .place(W - 16 - pw, top + 18, w: pw, align: .trailing)
-        }
-    }
-
-    private func polaroid(_ idx: Int) -> some View {
-        let img = model.polaroids.indices.contains(idx) ? model.polaroids[idx] : nil
-        return Group {
-            if let img { Image(uiImage: img).resizable().scaledToFill() }
-            else { Rectangle().fill(a.tint) }
-        }
-        .frame(width: 132, height: 150)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding(EdgeInsets(top: 9, leading: 9, bottom: 22, trailing: 9))
-        .background(.white, in: RoundedRectangle(cornerRadius: 18))
-        .shadow(color: a.deep.opacity(0.4), radius: 13, y: 11)
-    }
-
-    private var kickerLayer: some View {
-        HStack(spacing: 12) {
-            if !model.content.kickerPrefix.isEmpty {
-                Text(model.content.kickerPrefix).font(PosterFont.caveat(27)).foregroundStyle(a.deep).rotationEffect(.degrees(-5))
-            }
-            Text(model.content.kickerText)
-                .font(PosterFont.baloo(31)).tracking(0.9).foregroundStyle(PosterPurpose.cream)
-                .padding(.horizontal, 26).padding(.vertical, 10)
-                .background(a.accent, in: Capsule())
-                .rotationEffect(.degrees(-1.5))
-        }
-        .modifier(Slam(shown: kickerIn, reduce: reduceMotion))
-        .place(m, 96, w: W - 2 * m)
-    }
-
-    @ViewBuilder
-    private var nameLayer: some View {
-        Group {
-            switch model.purpose {
-            case .missing:
-                Text(model.content.name).font(PosterFont.baloo(88)).foregroundStyle(a.deep)
-                    .lineLimit(1).minimumScaleFactor(0.5).creamHalo(a.deep).rotationEffect(.degrees(1))
-                    .place(20, 404, w: W - 40)
-            case .found:
-                Text(model.content.headlineQuestion).font(PosterFont.baloo(46)).foregroundStyle(a.deep)
-                    .creamHalo(a.deep).rotationEffect(.degrees(1))
-                    .place(24, 156, w: W - 48)
-            case .adopt:
-                VStack(spacing: 7) {
-                    Text(model.content.name).font(PosterFont.baloo(76)).foregroundStyle(a.deep)
-                        .lineLimit(1).minimumScaleFactor(0.5).padding(.vertical, -12).creamHalo(a.deep).rotationEffect(.degrees(1))
-                    if !model.content.akaLine.isEmpty {
-                        Text(model.content.akaLine).font(PosterFont.caveat(20)).foregroundStyle(a.deep.opacity(0.85)).multilineTextAlignment(.center).fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-                .place(24, 150, w: W - 48)
-            }
-        }
-        .modifier(Slam(shown: nameIn, reduce: reduceMotion))
-        .zIndex(3)
-    }
-
-    private var chipLayer: some View {
-        HStack(spacing: 9) {
-            ForEach(Array(model.chips.enumerated()), id: \.offset) { i, text in
-                Text(text).font(PosterFont.nunito(13.5)).tracking(0.4).foregroundStyle(a.deep)
-                    .padding(.horizontal, 17).padding(.vertical, 8)
-                    // Same frosted-glass background the final poster uses, so the
-                    // chips carry the glass while they pop into place — not a
-                    // solid tint that snaps to glass at the end.
-                    .background {
-                        Capsule().fill(.white.opacity(0.45))
-                            .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom)))
-                            .overlay(Capsule().strokeBorder(.white.opacity(0.6), lineWidth: 1))
-                            .shadow(color: a.deep.opacity(0.12), radius: 4, y: 2)
-                    }
-                    .modifier(Pop(shown: i < chip.count ? chip[i] : true, reduce: reduceMotion))
-            }
-        }
-        .place(m, 520, w: W - 2 * m).zIndex(3)
-    }
-
-    // Simplified block during assembly (real PosterView covers it at the end).
-    private var blockLayer: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 14) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.content.blockLeftLabel).font(PosterFont.nunito(10.5)).tracking(1.9).foregroundStyle(model.purpose.eyebrow)
-                    Text(model.content.blockLeftBig).font(PosterFont.baloo(model.content.blockBigOnRight ? 20 : 30)).foregroundStyle(model.content.blockBigOnRight ? PosterPurpose.ink : a.accent).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-        .frame(width: W - 2 * m, alignment: .leading)
-        .background(.white, in: RoundedRectangle(cornerRadius: 24))
-        .shadow(color: a.deep.opacity(0.4), radius: 12, y: 12)
-        .modifier(Pop(shown: blockIn, reduce: reduceMotion))
-        .place(m, 568, w: W - 2 * m)
-    }
-
-    private var barLayer: some View {
-        HStack {
-            Text(model.content.contactLabel).font(PosterFont.nunito(11.5)).tracking(1.4).lineSpacing(2).foregroundStyle(a.tint)
-            Spacer(minLength: 0)
-            Text(model.content.phone.isEmpty ? "Your number" : model.content.phone)
-                .font(PosterFont.baloo(28)).foregroundStyle(PosterPurpose.cream).monospacedDigit()
-        }
-        .padding(.horizontal, 24).padding(.vertical, 14)
-        .frame(width: W - 2 * m)
-        .background(a.deep, in: RoundedRectangle(cornerRadius: 32))
-        .modifier(Pop(shown: barIn, reduce: reduceMotion))
-        .place(m, 780, w: W - 2 * m)
-    }
-
-    private var sigLayer: some View {
-        HStack(spacing: 7) {
-            PosterPaw(color: model.purpose.sigPaw, width: 17)
-            Text("MADE WITH DOGGOCOLLECTOR").font(PosterFont.nunito(10)).tracking(1).foregroundStyle(model.purpose.eyebrow)
-        }
-        .opacity(sigIn || reduceMotion && sigIn ? 1 : 0)
-        .offset(y: sigIn ? 0 : 10)
-        .place(m, 734, w: W - 2 * m, align: .trailing)
-    }
-
-    private let m: CGFloat = 26
-
     // MARK: - Timeline
 
     private func run() async {
-        // A beat after the view settles so flipping swarmStarted is a real
-        // state change the KeyframeAnimators pick up (not coalesced with the
-        // first render).
         await sleep(0.05); hLight.toggle()
         withAnimation(.linear(duration: 5.15)) { progress = 1 }
 
         // The photos have flown from their exact grid cells into the ring
-        // (matched geometry, during the pre-flight → ceremony transition). Let
-        // that flight settle, then orbit, then collapse the ring into a deck.
+        // (matched geometry, riding the pre-flight → ceremony swap). Let that
+        // flight settle, then orbit, then collapse the ring into a deck.
         await sleep(0.50)                                                    // 0.55 flight settled
         if !reduceMotion { withAnimation(.easeInOut(duration: 1.35)) { orbitAngle = 1.7 } }
-        await sleep(1.35)                                                    // 1.90 orbit
-        withAnimation(.easeIn(duration: 0.30)) { swarmR = 0 }                // deck converges
+        withAnimation(.easeOut(duration: 0.35)) { listIn = true }
+        // Scout reads the photos while they orbit — one tick per trait,
+        // spread across the orbit (1.35s).
+        let step = 1.35 / Double(max(readings.count, 1) + 1)
+        for _ in readings {
+            await sleep(step)
+            withAnimation(.snappy(duration: 0.3)) { readCount += 1 }
+        }
+        await sleep(step)                                                    // 1.90 orbit
+        withAnimation(.easeIn(duration: 0.30)) { swarmR = 0; gatherAtHero = true }   // deck converges
         withAnimation(.easeOut(duration: 0.62)) { flashIn = true }
         await sleep(0.20); hRigid.toggle()                                   // ~2.15 deck lands
         await sleep(0.09)
-        withAnimation(.timingCurve(0.2, 0.86, 0.3, 1, duration: 0.72)) { heroIn = true }   // 2.24
+        withAnimation(.timingCurve(0.2, 0.86, 0.3, 1, duration: 0.72)) { reveal.hero = true }   // 2.24
+        withAnimation(.snappy(duration: 0.3)) { building = true }
         withAnimation(.easeOut(duration: 0.4)) { swarmFade = true }          // deck fades as the dog lifts
         await sleep(0.64)                                                    // 2.88 colour floods
-        withAnimation(.timingCurve(0.2, 0.9, 0.3, 1, duration: 0.56)) { washIn = true }
-        // The ground also floods the strip below the card so there's no dark
-        // band under it once it's built (it blends into the editor's ground).
+        withAnimation(.timingCurve(0.2, 0.9, 0.3, 1, duration: 0.56)) { reveal.ground = true }
         withAnimation(.easeInOut(duration: 0.6)) { bgGround = true }
-        await sleep(0.08); hSoft.toggle()                                    // 2.96 dog lifts
-        await sleep(0.16); withAnimation(peelCurve) { peelL = true }         // 3.12
-        await sleep(0.11); withAnimation(peelCurve) { peelR = true }         // 3.23
-        // Assembly — deliberately unhurried so it's admirable, a beat between
-        // each element landing (kicker → name climax → chips → block → bar).
-        await sleep(0.32); withAnimation(slamSpring) { kickerIn = true }     // 3.55
-        await sleep(0.22); withAnimation(slamSpring) { nameIn = true }; hHeavy.toggle()   // 3.77 climax
-        await sleep(0.30); withAnimation(popSpring) { chip[0] = true }       // 4.07
-        await sleep(0.13); withAnimation(popSpring) { chip[1] = true }       // 4.20
-        await sleep(0.13); withAnimation(popSpring) { chip[2] = true }       // 4.33
-        await sleep(0.10); withAnimation(popSpring) { blockIn = true }       // 4.43
-        await sleep(0.17); withAnimation(popSpring) { barIn = true }         // 4.60
-        await sleep(0.17); withAnimation(.easeOut(duration: 0.42)) { sigIn = true }   // 4.77
-        await sleep(0.13); withAnimation(.easeOut(duration: 0.4)) { realPosterIn = true }   // 4.90
+        await sleep(0.08); hSoft.toggle()                                    // 2.96
+        await sleep(0.16); withAnimation(peelCurve) { reveal.peelL = true }  // 3.12
+        await sleep(0.11); withAnimation(peelCurve) { reveal.peelR = true }  // 3.23
+        // Assembly — deliberately unhurried, a beat between each element.
+        await sleep(0.32); withAnimation(slamSpring) { reveal.kicker = true }   // 3.55
+        await sleep(0.22); withAnimation(slamSpring) { reveal.name = true }; hHeavy.toggle()   // 3.77 climax
+        await sleep(0.30); withAnimation(popSpring) { reveal.chips[0] = true }  // 4.07
+        await sleep(0.13); withAnimation(popSpring) { reveal.chips[1] = true }  // 4.20
+        await sleep(0.13); withAnimation(popSpring) { reveal.chips[2] = true }  // 4.33
+        await sleep(0.10); withAnimation(popSpring) { reveal.block = true }     // 4.43
+        await sleep(0.17); withAnimation(popSpring) { reveal.bar = true }       // 4.60
+        await sleep(0.17); withAnimation(.easeOut(duration: 0.42)) { reveal.sig = true }   // 4.77
+        withAnimation(.snappy(duration: 0.3)) { ready = true }
+        await sleep(0.13); withAnimation(.easeOut(duration: 0.3)) { controlsGone = true }  // 4.90
         await sleep(0.12); hSuccess.toggle()                                 // 5.02 settle
         await sleep(0.28); finish()                                          // 5.30
     }
 
     private func skip() {
         guard !didFinish else { return }
-        withAnimation(.easeInOut(duration: 0.26)) { realPosterIn = true; progress = 1 }
+        withAnimation(.easeInOut(duration: 0.26)) {
+            var all = PosterReveal.complete
+            all.reduceMotion = reduceMotion
+            reveal = all
+            swarmFade = true
+            bgGround = true
+            readCount = readings.count
+            listIn = true
+            building = true
+            ready = true
+            controlsGone = true
+            progress = 1
+        }
         hHeavy.toggle()
         Task { await sleep(0.26); finish() }
     }
@@ -468,64 +343,57 @@ struct PosterCeremonyView: View {
     struct FlashFrame { var scale: CGFloat; var opacity: Double }
 }
 
-// MARK: - Entrance modifiers
+/// The split and tabletop poses' side panel during the ceremony: Scout reading
+/// the dog's photos, ticking off each trait it finds, then building the
+/// poster. Cream on the dark stage, ink once the colour floods in.
+private struct PosterReadingList: View {
+    let dogName: String
+    let photoCount: Int
+    let readings: [String]
+    let readCount: Int
+    let building: Bool
+    let ready: Bool
+    /// The stage has flooded to the poster's light ground.
+    let onLight: Bool
 
-/// heroLift: translateY 46→0, scale .8→1, blur 9→0.
-private struct HeroLift: ViewModifier {
-    let shown: Bool
-    let reduce: Bool
-    func body(content: Content) -> some View {
-        content
-            .blur(radius: shown || reduce ? 0 : 9)
-            .scaleEffect(shown || reduce ? 1 : 0.8)
-            .offset(y: shown || reduce ? 0 : 46)
-            .opacity(shown ? 1 : 0)
-    }
-}
+    private var text: Color { onLight ? PosterPurpose.ink : Color(hex: 0xFFF6E7) }
+    private var muted: Color { onLight ? PosterPurpose.ink.opacity(0.45) : Color(hex: 0x8E7D64) }
 
-/// peel: from (dx,dy) offset + scale .5→1.
-private struct Peel: ViewModifier {
-    let shown: Bool
-    let dx: CGFloat
-    let dy: CGFloat
-    let reduce: Bool
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(shown || reduce ? 1 : 0.5)
-            .offset(x: shown || reduce ? 0 : dx, y: shown || reduce ? 0 : dy)
-            .opacity(shown ? 1 : 0)
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 0)
+            Text("SCOUT IS READING")
+                .font(PosterFont.nunito(10.5)).tracking(1.8)
+                .foregroundStyle(muted)
+            Text(photoCount > 0 ? "\(dogName)\u{2019}s \(photoCount) photos" : "\(dogName)\u{2019}s photos")
+                .font(PosterFont.baloo(28))
+                .foregroundStyle(text)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(readings.enumerated()), id: \.offset) { i, reading in
+                    row(done: i < readCount, text: reading)
+                }
+                row(done: ready, text: ready ? "Poster ready" : "Building the poster",
+                    dim: !building)
+            }
+            .padding(.top, 20)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animation(.easeInOut(duration: 0.6), value: onLight)
     }
-}
 
-/// slam: scale 1.7→1 (the spring supplies the .965 overshoot).
-private struct Slam: ViewModifier {
-    let shown: Bool
-    let reduce: Bool
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(shown || reduce ? 1 : (reduce ? 1 : 1.7))
-            .opacity(shown ? 1 : 0)
-    }
-}
-
-/// pop: scale .7→1 (spring overshoots to ~1.04) + translateY 8→0.
-private struct Pop: ViewModifier {
-    let shown: Bool
-    let reduce: Bool
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(shown || reduce ? 1 : (reduce ? 1 : 0.7))
-            .offset(y: shown || reduce ? 0 : 8)
-            .opacity(shown ? 1 : 0)
-    }
-}
-
-private extension View {
-    func place(_ x: CGFloat, _ y: CGFloat, w: CGFloat, align: Alignment = .center) -> some View {
-        self.frame(width: w, alignment: align).offset(x: x, y: y)
-    }
-    func creamHalo(_ deep: Color) -> some View {
-        self.shadow(color: PosterPurpose.cream, radius: 0, y: 3)
-            .shadow(color: deep.opacity(0.26), radius: 11, y: 10)
+    private func row(done: Bool, text label: String, dim: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle.dotted")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(done ? DoggoColor.marigold : muted)
+                .contentTransition(.symbolEffect(.replace))
+            Text(label)
+                .font(PosterFont.baloo(18, weight: .bold))
+                .foregroundStyle(done ? text : muted)
+                .contentTransition(.interpolate)
+        }
+        .opacity(dim ? 0.35 : 1)
     }
 }

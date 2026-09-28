@@ -2,50 +2,134 @@
 //  PosterView.swift
 //  DoggoCollector
 //
-//  The poster itself — an exact 540×960 rebuild of the v2 poster files
-//  (Poster {Missing,Found,Adopt} v2). Authored at 540×960 points; export at 2×
-//  gives the 1080×1920 PNG. A pure function of its `PosterRenderModel`, so the
-//  same view drives the editor, the ceremony's landing state, and the
-//  ImageRenderer export.
+//  The poster itself — a 540×960 (9:16) canvas, exported at 3× by
+//  PosterRenderer. A pure function of its `PosterRenderModel`, so the same view
+//  is the editor's poster, the ceremony's poster, and the shared image.
 //
-//  Layout is absolute (the design is `position:absolute`): a fixed
-//  ZStack(.topLeading) with each band placed via `.place`. Positions, hexes,
-//  fonts and shadows are from ~/Documents/poster_maker_design_extract.md.
+//  The ceremony doesn't build a look-alike: it animates THIS view in, band by
+//  band, through `reveal`. Every band's entrance (the ground washing up, the
+//  hero lifting, polaroids peeling, the kicker and name slamming, chips and
+//  cards popping) is a modifier here that's the identity once revealed — so
+//  the build-up and the finished poster can never drift apart.
+//
+//  Layout is absolute (the v2 design is `position:absolute`): each band sits in
+//  a fixed ZStack(.topLeading) via `.place`, from the per-purpose `Metrics`.
+//  Colours, type and shadows are the v2 design's (poster_maker_design_extract).
+//  2026-09-28 layout pass: the top strip shrank from 96 to 40 (the studio
+//  hides the status bar, and the phone offsets the poster below the Dynamic
+//  Island), the hero grew into the space, the facts block went compact, and
+//  photo-led became a trio where no photo hides behind another.
 //
 
 import SwiftUI
 
 struct PosterView: View {
     let model: PosterRenderModel
+    /// How much of the poster has arrived — the ceremony's build-up. Complete
+    /// everywhere else (the editor, thumbnails, the export).
+    var reveal: PosterReveal = .complete
 
     private var p: PosterPurpose { model.purpose }
     private var a: PosterAccent { model.accent }
     private var c: PosterContent { model.content }
+    private var r: PosterReveal { reveal }
+    private var mx: Metrics { Metrics.for(p) }
 
     // Canvas
     static let width: CGFloat = 540
     static let height: CGFloat = 960
-    private let m: CGFloat = 26   // the shared 26pt side margin
-    private let heroW: CGFloat = 404   // cutout hero width (was 372 — enlarged)
+    private let m: CGFloat = 26   // the shared side margin
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             ground
-            cornerBadgeArea
-            topRightPaws
+                .modifier(WashUp(shown: r.ground, reduce: r.reduceMotion))
+
+            Group {
+                cornerBadgeArea
+                topRightPaws
+            }
+            .opacity(r.kicker ? 1 : 0)
+
             kicker
-            headlineArea
-            heroArea
-            if model.layout != .photoLed { polaroids }
+                .modifier(Slam(shown: r.kicker, reduce: r.reduceMotion))
+                .place(m, mx.kickerY, w: Self.width - 2 * m, align: .center)
+
+            subLine
+
+            if model.layout == .photoLed {
+                // A trio: the hero mounted on the left, two polaroids stacked on
+                // the right — every photo fully visible.
+                trio
+            } else {
+                heroCutout
+                cutoutPolaroids
+            }
+
+            headline
+                .zIndex(3)
+
             chipRow
-            block
+                .place(m, mx.chipsY, w: Self.width - 2 * m, align: .center)
+                .zIndex(3)
+
+            factsCard
+                .modifier(Pop(shown: r.block, reduce: r.reduceMotion))
+                .place(m, mx.blockY, w: Self.width - 2 * m, align: .center)
+
             contactArea
-            signature
-            taglineView
+                .modifier(Pop(shown: r.bar, reduce: r.reduceMotion))
+                .place(m, mx.contactY, w: Self.width - 2 * m, align: .center)
+
+            Group {
+                signature.place(m, mx.footerY, w: Self.width - 2 * m, align: .trailing)
+                taglineView.place(m, mx.footerY + 2, w: Self.width - 2 * m, align: .leading)
+            }
+            .modifier(RiseIn(shown: r.sig))
         }
         .frame(width: Self.width, height: Self.height)
         .clipped()
         .environment(\.colorScheme, .light)
+    }
+
+    // MARK: - Metrics
+
+    /// Every band's position, per purpose. The hero band runs from `heroTop`
+    /// to `heroBottom`; the chips sit just under it.
+    struct Metrics {
+        let kickerY: CGFloat
+        let subLineY: CGFloat?
+        /// Where the name / headline frame starts.
+        let headlineY: CGFloat
+        let heroTop: CGFloat
+        let heroBottom: CGFloat
+        /// Photo-led: the trio stops here so the name (Missing) can sit below it.
+        let trioBottom: CGFloat
+        let chipsY: CGFloat
+        let blockY: CGFloat
+        let contactY: CGFloat
+        let footerY: CGFloat
+
+        var heroHeight: CGFloat { heroBottom - heroTop }
+        /// The centre of the hero — where the ceremony's deck gathers.
+        var heroCentreY: CGFloat { heroTop + heroHeight / 2 }
+
+        static func `for`(_ p: PosterPurpose) -> Metrics {
+            switch p {
+            case .missing:
+                // Name over the cutout's lower part; below the trio.
+                // The chips tuck over the name's foot (its glyphs run ~494–567).
+                return Metrics(kickerY: 40, subLineY: 112, headlineY: 452, heroTop: 138, heroBottom: 572,
+                               trioBottom: 478, chipsY: 556, blockY: 604, contactY: 806, footerY: 916)
+            case .found:
+                // The question replaces the name, at the top.
+                return Metrics(kickerY: 40, subLineY: nil, headlineY: 106, heroTop: 184, heroBottom: 572,
+                               trioBottom: 572, chipsY: 558, blockY: 606, contactY: 800, footerY: 914)
+            case .adopt:
+                return Metrics(kickerY: 40, subLineY: nil, headlineY: 98, heroTop: 236, heroBottom: 572,
+                               trioBottom: 572, chipsY: 558, blockY: 606, contactY: 810, footerY: 918)
+            }
+        }
     }
 
     // MARK: - Ground
@@ -74,14 +158,14 @@ struct PosterView: View {
     @ViewBuilder
     private var cornerBadgeArea: some View {
         if p == .missing {
-            VStack(alignment: .leading, spacing: 9) {
-                PosterPaw(color: p.pawMarkColor, width: 22)
+            VStack(alignment: .leading, spacing: 8) {
+                PosterPaw(color: p.pawMarkColor, width: 20)
                 badgeCircle(size: 44, valueSize: 19)
             }
-            .place(m, 100, w: 60, align: .leading)
+            .place(m, mx.kickerY + 2, w: 60, align: .leading)
         } else {
             badgeCircle(size: 52, valueSize: p == .found ? 17 : 19)
-                .place(m, 100, w: 60, align: .leading)
+                .place(m, mx.kickerY + 2, w: 60, align: .leading)
         }
     }
 
@@ -104,10 +188,10 @@ struct PosterView: View {
             PosterPaw(color: p.pawMarkColor, width: 22).rotationEffect(.degrees(11))
             PosterPaw(color: p.pawMarkColor, width: 17).rotationEffect(.degrees(-14)).opacity(0.75)
         }
-        .place(m, 102, w: Self.width - 2 * m, align: .trailing)
+        .place(m, mx.kickerY + 4, w: Self.width - 2 * m, align: .trailing)
     }
 
-    // MARK: - Kicker (band 1)
+    // MARK: - Kicker + sub-line
 
     private var kicker: some View {
         HStack(spacing: 12) {
@@ -127,29 +211,33 @@ struct PosterView: View {
                 .rotationEffect(.degrees(-1.5))
                 .shadow(color: a.deep.opacity(0.5), radius: 12, y: 8)
         }
-        .place(m, 96, w: Self.width - 2 * m, align: .center)
     }
 
-    // MARK: - Headline / name / sub-line / aka (band 2)
-
     @ViewBuilder
-    private var headlineArea: some View {
-        switch p {
-        case .missing:
-            // sub-line just under the kicker, name over the hero
+    private var subLine: some View {
+        if let y = mx.subLineY, !c.subLine.isEmpty {
             Text(c.subLine)
                 .font(PosterFont.nunito(13)).tracking(2.6)
                 .foregroundStyle(p.eyebrow)
-                .place(m, 166, w: Self.width - 2 * m, align: .center)
+                .opacity(r.kicker ? 1 : 0)
+                .place(m, y, w: Self.width - 2 * m, align: .center)
+        }
+    }
 
+    // MARK: - Headline / name
+
+    @ViewBuilder
+    private var headline: some View {
+        switch p {
+        case .missing:
             Text(c.name)
                 .font(PosterFont.baloo(88))
                 .foregroundStyle(a.deep)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .creamHalo(a.deep)
                 .rotationEffect(.degrees(1))
-                .place(20, 404, w: Self.width - 40, align: .center)
-                .zIndex(3)
+                .modifier(Slam(shown: r.name, reduce: r.reduceMotion))
+                .place(20, mx.headlineY, w: Self.width - 40, align: .center)
 
         case .found:
             Text(c.headlineQuestion)
@@ -158,149 +246,191 @@ struct PosterView: View {
                 .multilineTextAlignment(.center)
                 .creamHalo(a.deep)
                 .rotationEffect(.degrees(1))
-                .place(24, 162, w: Self.width - 48, align: .center)
-                .zIndex(3)
+                .modifier(Slam(shown: r.name, reduce: r.reduceMotion))
+                .place(24, mx.headlineY, w: Self.width - 48, align: .center)
 
         case .adopt:
-            // Name and aka are placed SEPARATELY (not stacked) — a VStack sizes
-            // to the aka's ideal width and renders it off-centre + clipped at the
-            // poster edge (minimumScaleFactor doesn't scale this custom Caveat
-            // face). Explicit centred placement, like the Missing sub-line, is
-            // reliable.
+            // Name and aka placed SEPARATELY (not stacked) — a VStack sized to
+            // the aka's ideal width rendered it off-centre and clipped.
             Text(c.name)
                 .font(PosterFont.baloo(76))
                 .foregroundStyle(a.deep)
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .creamHalo(a.deep)
                 .rotationEffect(.degrees(1))
-                .place(20, 150, w: Self.width - 40, align: .center)
-                .zIndex(3)
+                .modifier(Slam(shown: r.name, reduce: r.reduceMotion))
+                .place(20, mx.headlineY, w: Self.width - 40, align: .center)
 
             if !c.akaLine.isEmpty {
-                // This Caveat face underreports its glyph advance widths, so
-                // SwiftUI computes a too-small intrinsic width and truncates the
-                // line inside it (no font size or frame width fixes that).
-                // `.fixedSize` disables the compression/truncation entirely — the
-                // line draws in full at font 20, which sits comfortably inside the
-                // poster width.
+                // This Caveat face underreports its advance widths, so without
+                // `.fixedSize` SwiftUI truncates the line mid-word.
                 Text(c.akaLine)
                     .font(PosterFont.caveat(20))
                     .foregroundStyle(a.deep.opacity(0.85))
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: true, vertical: false)
-                    .place(20, 252, w: Self.width - 40, align: .center)
-                    .zIndex(3)
+                    .opacity(r.name ? 1 : 0)
+                    .place(20, mx.headlineY + 100, w: Self.width - 40, align: .center)
             }
         }
     }
 
-    // MARK: - Hero (band 3)
+    // MARK: - Hero: the cutout
 
-    private var heroMetrics: (top: CGFloat, height: CGFloat) {
-        switch p {
-        case .missing: return (190, 322)
-        case .found: return (216, 296)
-        case .adopt: return (292, 220)
-        }
-    }
+    private let cutoutWidth: CGFloat = 460
 
-    @ViewBuilder
-    private var heroArea: some View {
-        let hm = heroMetrics
-        if model.layout == .photoLed {
-            // No cutout: a white-mounted photo card, gently tilted, on a soft
-            // bloom — reads as an intentional hero shot rather than a raw slab.
-            ZStack {
-                Ellipse()
-                    .fill(RadialGradient(colors: [.white.opacity(0.9), p.glowTint.opacity(0.5), .clear],
-                                         center: .center, startRadius: 0, endRadius: 230))
-                    .frame(width: Self.width - 24, height: hm.height + 70)
-                heroImage(fill: true)
-                    .frame(width: Self.width - 88, height: hm.height + 6)
-                    .clipShape(RoundedRectangle(cornerRadius: 22))
-                    .padding(11)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 30))
-                    .shadow(color: a.deep.opacity(0.3), radius: 16, y: 13)
-                    .rotationEffect(.degrees(-1.4))
-            }
-            .frame(width: Self.width, height: hm.height + 70)
-            .place(0, hm.top - 12, w: Self.width, align: .center)
-        } else {
-            ZStack {
-                // soft white bloom behind the cutout
-                Ellipse()
-                    .fill(RadialGradient(colors: [.white.opacity(0.92), p.glowTint.opacity(0.5), .clear],
-                                         center: .center, startRadius: 0, endRadius: 214))
-                    .frame(width: heroW, height: hm.height)
-                heroImage(fill: false)
-                    .frame(width: heroW, height: hm.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 28))
-                    .mask(
-                        LinearGradient(stops: [
-                            .init(color: .black, location: 0),
-                            .init(color: .black, location: 0.82),
-                            .init(color: .black.opacity(0.35), location: 0.94),
-                            .init(color: .clear, location: 1)
-                        ], startPoint: .top, endPoint: .bottom)
-                    )
-                    .shadow(color: a.deep.opacity(0.3), radius: 14, y: 15)
-            }
-            .frame(width: heroW, height: hm.height)
-            .place((Self.width - heroW) / 2, hm.top, w: heroW, align: .center)
+    private var heroCutout: some View {
+        ZStack {
+            // soft white bloom behind the cutout
+            Ellipse()
+                .fill(RadialGradient(colors: [.white.opacity(0.92), p.glowTint.opacity(0.5), .clear],
+                                     center: .center, startRadius: 0, endRadius: 240))
+                .frame(width: cutoutWidth, height: mx.heroHeight)
+            heroImage
+                .frame(width: cutoutWidth, height: mx.heroHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .mask(
+                    LinearGradient(stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.82),
+                        .init(color: .black.opacity(0.35), location: 0.94),
+                        .init(color: .clear, location: 1)
+                    ], startPoint: .top, endPoint: .bottom)
+                )
+                .shadow(color: a.deep.opacity(0.3), radius: 14, y: 15)
         }
+        .frame(width: cutoutWidth, height: mx.heroHeight)
+        .modifier(HeroLift(shown: r.hero, reduce: r.reduceMotion))
+        .place((Self.width - cutoutWidth) / 2, mx.heroTop, w: cutoutWidth, align: .center)
     }
 
     @ViewBuilder
-    private func heroImage(fill: Bool) -> some View {
+    private var heroImage: some View {
         if let hero = model.hero {
             Image(uiImage: hero)
                 .resizable()
-                .aspectRatio(contentMode: fill ? .fill : .fit)
+                .aspectRatio(contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         } else {
-            // A valid poster still gets made — a soft placeholder bloom.
-            RoundedRectangle(cornerRadius: 28)
-                .fill(LinearGradient(colors: [.white.opacity(0.55), a.tint.opacity(0.5)],
-                                     startPoint: .top, endPoint: .bottom))
-                .overlay(
-                    Image(systemName: "pawprint.fill")
-                        .font(.system(size: 64))
-                        .foregroundStyle(a.accent.opacity(0.25))
-                )
+            placeholder(radius: 28)
         }
     }
 
-    // MARK: - Polaroids (band 4)
-
-    private var polaroids: some View {
-        let top: CGFloat = p == .missing ? 310 : (p == .found ? 306 : 306)
-        let pw: CGFloat = 150   // outer mount width (was 136)
+    /// Over a cutout the two polaroids flank it, in front, as designed.
+    private var cutoutPolaroids: some View {
+        let top = mx.heroTop + 128
+        let pw: CGFloat = 150
         return ZStack(alignment: .topLeading) {
-            polaroid(model.polaroids.first ?? nil, tint: a.tint)
-                .rotationEffect(.degrees(-7))
-                .place(16, top - 4, w: pw, align: .leading)
-            polaroid(model.polaroids.count > 1 ? model.polaroids[1] : nil, tint: a.tint)
-                .rotationEffect(.degrees(6.5))
-                .place(Self.width - 16 - pw, top + 18, w: pw, align: .trailing)
+            polaroid(model.polaroids.first ?? nil, inner: CGSize(width: 132, height: 150))
+                .modifier(Peel(shown: r.peelL, dx: 96, dy: -150, angle: -7, reduce: r.reduceMotion))
+                .place(16, top, w: pw, align: .leading)
+            polaroid(model.polaroids.count > 1 ? model.polaroids[1] : nil, inner: CGSize(width: 132, height: 150))
+                .modifier(Peel(shown: r.peelR, dx: -96, dy: -164, angle: 6.5, reduce: r.reduceMotion))
+                .place(Self.width - 16 - pw, top + 22, w: pw, align: .trailing)
         }
     }
 
-    private func polaroid(_ image: UIImage?, tint: Color) -> some View {
-        Group {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+    // MARK: - Hero: the photo-led trio
+
+    /// The hero mounted on the left, two polaroids stacked on the right — laid
+    /// out from the hero band, centred as a group.
+    private struct TrioFrames {
+        let hero: CGRect
+        let top: CGRect
+        let bottom: CGRect
+    }
+
+    private var trioFrames: TrioFrames { Self.trioFrames(mx) }
+
+    /// Where the hero sits on the poster — the ceremony gathers its deck here
+    /// so the dog lifts out of exactly the spot it lands in.
+    static func heroCentre(_ p: PosterPurpose, layout: PosterLayout) -> CGPoint {
+        let mx = Metrics.for(p)
+        if layout == .photoLed {
+            let f = trioFrames(mx).hero
+            return CGPoint(x: f.midX, y: f.midY)
+        }
+        return CGPoint(x: width / 2, y: mx.heroCentreY)
+    }
+
+    private static func trioFrames(_ mx: Metrics) -> TrioFrames {
+        let bandTop = mx.heroTop
+        let height = mx.trioBottom - bandTop
+        let gap: CGFloat = 16
+        let heroW = min(height * 0.8, 300)
+        let polW: CGFloat = 170
+        let groupW = heroW + gap + polW
+        let x0 = (width - groupW) / 2
+        let polH = height * 0.56
+        return TrioFrames(
+            hero: CGRect(x: x0, y: bandTop, width: heroW, height: height),
+            top: CGRect(x: x0 + heroW + gap, y: bandTop - 4, width: polW, height: polH),
+            bottom: CGRect(x: x0 + heroW + gap, y: bandTop + height - polH + 4, width: polW, height: polH))
+    }
+
+    private var trio: some View {
+        let f = trioFrames
+        return ZStack(alignment: .topLeading) {
+            mountedHero(size: f.hero.size)
+                .rotationEffect(.degrees(-2))
+                .modifier(HeroLift(shown: r.hero, reduce: r.reduceMotion))
+                .place(f.hero.minX, f.hero.minY, w: f.hero.width, align: .leading)
+            polaroid(model.polaroids.first ?? nil,
+                     inner: CGSize(width: f.top.width - 18, height: f.top.height - 31))
+                .modifier(Peel(shown: r.peelL, dx: -110, dy: 60, angle: 5, reduce: r.reduceMotion))
+                .place(f.top.minX, f.top.minY, w: f.top.width, align: .leading)
+            polaroid(model.polaroids.count > 1 ? model.polaroids[1] : nil,
+                     inner: CGSize(width: f.bottom.width - 18, height: f.bottom.height - 31))
+                .modifier(Peel(shown: r.peelR, dx: -110, dy: -60, angle: -4, reduce: r.reduceMotion))
+                .place(f.bottom.minX, f.bottom.minY, w: f.bottom.width, align: .leading)
+        }
+    }
+
+    /// The hero photo in a white mount with a slightly deeper bottom lip.
+    private func mountedHero(size: CGSize) -> some View {
+        let pad: CGFloat = 10
+        let lip: CGFloat = 16
+        return Group {
+            if let hero = model.hero {
+                Color.clear.overlay { Image(uiImage: hero).resizable().scaledToFill() }.clipped()
             } else {
-                Rectangle().fill(tint)
+                placeholder(radius: 16)
             }
         }
-        .frame(width: 132, height: 150)
+        .frame(width: size.width - 2 * pad, height: size.height - pad - lip)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(EdgeInsets(top: pad, leading: pad, bottom: lip, trailing: pad))
+        .background(.white, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: a.deep.opacity(0.32), radius: 16, y: 13)
+    }
+
+    private func polaroid(_ image: UIImage?, inner: CGSize) -> some View {
+        Group {
+            if let image {
+                Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped()
+            } else {
+                Rectangle().fill(a.tint)
+            }
+        }
+        .frame(width: inner.width, height: inner.height)
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .padding(EdgeInsets(top: 9, leading: 9, bottom: 22, trailing: 9))
         .background(.white, in: RoundedRectangle(cornerRadius: 18))
         .shadow(color: a.deep.opacity(0.4), radius: 13, y: 11)
     }
 
-    // MARK: - Trait chips (band 5)
+    private func placeholder(radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(LinearGradient(colors: [.white.opacity(0.55), a.tint.opacity(0.5)],
+                                 startPoint: .top, endPoint: .bottom))
+            .overlay(
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 60))
+                    .foregroundStyle(a.accent.opacity(0.25))
+            )
+    }
+
+    // MARK: - Trait chips
 
     private var chipRow: some View {
         HStack(spacing: 9) {
@@ -310,17 +440,14 @@ struct PosterView: View {
                     .foregroundStyle(chipIsAccent(i) ? PosterPurpose.cream : a.deep)
                     .padding(.horizontal, 17).padding(.vertical, 8)
                     .background { chipBackground(accentFilled: chipIsAccent(i)) }
+                    .modifier(Pop(shown: r.chips.indices.contains(i) ? r.chips[i] : r.chips.allSatisfy { $0 },
+                                  reduce: r.reduceMotion))
             }
         }
-        .place(m, 520, w: Self.width - 2 * m, align: .center)
-        .zIndex(3)
     }
 
-    /// A frosted-glass chip: translucent so the name/photo it overlaps reads
-    /// THROUGH it (the intended overlap look), with a soft top highlight + a
-    /// hairline edge for the glass read. Uses translucent fills rather than a
-    /// real `.glassEffect` on purpose — the poster is rasterized by
-    /// ImageRenderer for export, which can't capture live glass material.
+    /// A frosted-glass chip — translucent fills rather than a real
+    /// `.glassEffect`, because ImageRenderer can't capture live glass.
     @ViewBuilder
     private func chipBackground(accentFilled: Bool) -> some View {
         if accentFilled {
@@ -344,115 +471,113 @@ struct PosterView: View {
         (p == .found || p == .adopt) && index == 2 && model.chips.count >= 3
     }
 
-    // MARK: - The one block (band 6)
+    // MARK: - The facts card
 
-    private var block: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 18) {
-                if c.blockBigOnRight {
-                    blockNeedsColumn.frame(maxWidth: .infinity, alignment: .leading)
-                    divider
-                    blockCityColumn
-                } else {
-                    blockDateColumn
-                    divider
-                    blockPlaceColumn.frame(maxWidth: .infinity, alignment: .leading)
-                }
+    /// When and where side by side — each an icon, a label and its value —
+    /// then one line of what to look for. The v2 design's two-tier block,
+    /// pared down to about two-thirds of the height.
+    private var factsCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 0) {
+                fact(icon: leftIcon, label: c.blockLeftLabel, value: c.blockLeftBig,
+                     small: c.blockLeftSmall, emphasised: !c.blockBigOnRight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                RoundedRectangle(cornerRadius: 1).fill(a.tint)
+                    .frame(width: 2).frame(maxHeight: .infinity)
+                    .padding(.horizontal, 12)
+                fact(icon: "mappin.and.ellipse", label: c.blockRightLabel,
+                     value: c.blockRightValue.isEmpty ? "Tap to add" : c.blockRightValue,
+                     small: c.blockRightSmall, emphasised: c.blockBigOnRight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            // Bound the row to its tallest column so the stretch-divider
-            // (maxHeight:.infinity) matches the row instead of the whole canvas.
+            // Bound the row to its tallest column so the divider doesn't
+            // stretch to the whole canvas.
             .fixedSize(horizontal: false, vertical: true)
-            blockBottom
+
+            factsBottom
         }
-        .padding(EdgeInsets(top: 15, leading: 20, bottom: 14, trailing: 20))
-        .background(.white, in: RoundedRectangle(cornerRadius: 30))
-        .shadow(color: a.deep.opacity(0.42), radius: 16, y: 14)
-        .place(m, 568, w: Self.width - 2 * m, align: .center)
+        .padding(EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14))
+        .background(.white, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .shadow(color: a.deep.opacity(0.36), radius: 16, y: 12)
     }
 
-    private var divider: some View {
-        RoundedRectangle(cornerRadius: 1).fill(a.tint).frame(width: 2).frame(maxHeight: .infinity)
+    private var leftIcon: String {
+        switch p {
+        case .missing, .found: return "calendar"
+        case .adopt: return "house.fill"
+        }
+    }
+
+    private func iconBadge(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(a.deep)
+            .frame(width: 30, height: 30)
+            .background(a.tint, in: Circle())
     }
 
     private func eyebrow(_ t: String) -> some View {
-        Text(t).font(PosterFont.nunito(10.5)).tracking(1.9).foregroundStyle(p.eyebrow)
+        Text(t).font(PosterFont.nunito(9.5)).tracking(1.6).foregroundStyle(p.eyebrow)
     }
 
-    // Missing/Found: date on the left (fixed), place on the right (flex).
-    private var blockDateColumn: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            eyebrow(c.blockLeftLabel)
-            Text(c.blockLeftBig).font(PosterFont.baloo(36)).foregroundStyle(a.accent)
-            if !c.blockLeftSmall.isEmpty {
-                Text(c.blockLeftSmall).font(PosterFont.nunito(14, weight: .extraBold)).foregroundStyle(Color(hex: 0x7A5B49))
+    /// One fact. The emphasised one (the date, or Adopt's city) is big and in
+    /// the accent; the other reads as plain ink.
+    private func fact(icon: String, label: String, value: String, small: String, emphasised: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            iconBadge(icon)
+            VStack(alignment: .leading, spacing: 0) {
+                eyebrow(label)
+                Text(value)
+                    .font(PosterFont.baloo(emphasised ? 27 : 19))
+                    .foregroundStyle(emphasised ? a.accent : PosterPurpose.ink)
+                    .lineLimit(2).minimumScaleFactor(0.7)
+                if !small.isEmpty {
+                    Text(small)
+                        .font(PosterFont.nunito(11.5, weight: .extraBold))
+                        .foregroundStyle(Color(hex: 0x7A5B49))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
         }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    private var blockPlaceColumn: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            eyebrow(c.blockRightLabel)
-            Text(c.blockRightValue.isEmpty ? "Tap to add" : c.blockRightValue)
-                .font(PosterFont.baloo(21)).foregroundStyle(PosterPurpose.ink)
-                .lineSpacing(2)
-        }
-    }
-
-    // Adopt: needs on the left (flex), city on the right (fixed).
-    private var blockNeedsColumn: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            eyebrow(c.blockLeftLabel)
-            Text(c.blockLeftBig).font(PosterFont.baloo(21)).foregroundStyle(PosterPurpose.ink).lineSpacing(2)
-        }
-    }
-
-    private var blockCityColumn: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            eyebrow(c.blockRightLabel)
-            Text(c.blockRightValue).font(PosterFont.baloo(36)).foregroundStyle(a.accent)
-            if !c.blockRightSmall.isEmpty {
-                Text(c.blockRightSmall).font(PosterFont.nunito(14, weight: .extraBold)).foregroundStyle(Color(hex: 0x7A6448))
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     @ViewBuilder
-    private var blockBottom: some View {
+    private var factsBottom: some View {
         switch c.blockBottomStyle {
         case .none:
             EmptyView()
         case .checkPill:
-            HStack(spacing: 11) {
+            HStack(spacing: 10) {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 14, weight: .black)).foregroundStyle(.white)
-                    .frame(width: 26, height: 26).background(a.accent, in: Circle())
-                Text(c.blockBottomText).font(PosterFont.baloo(21)).foregroundStyle(a.deep)
+                    .font(.system(size: 13, weight: .black)).foregroundStyle(.white)
+                    .frame(width: 30, height: 30).background(a.accent, in: Circle())
+                Text(c.blockBottomText).font(PosterFont.baloo(18)).foregroundStyle(a.deep)
+                    .lineLimit(1).minimumScaleFactor(0.6)
             }
-            .padding(.horizontal, 15).padding(.vertical, 11)
+            .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(a.tint.opacity(0.6), in: RoundedRectangle(cornerRadius: 20))
-            .padding(.top, 13)
+            .background(a.tint.opacity(0.6), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         case .textChip:
-            VStack(alignment: .leading, spacing: 4) {
-                if !c.blockBottomLabel.isEmpty { eyebrow(c.blockBottomLabel) }
-                HStack(alignment: .center, spacing: 10) {
-                    Text(c.blockBottomText).font(PosterFont.baloo(21)).foregroundStyle(PosterPurpose.ink)
-                        .lineLimit(1).minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if !c.blockBottomChip.isEmpty {
-                        Text(c.blockBottomChip)
-                            .font(PosterFont.nunito(13)).foregroundStyle(bottomChipFg)
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                            .background(bottomChipBg, in: Capsule())
-                            .fixedSize()
-                    }
+            // Room for two full lines — a description is what finds the dog.
+            HStack(alignment: .center, spacing: 10) {
+                iconBadge(p == .adopt ? "heart.fill" : "eye.fill")
+                // Two lines' height always, a short line centred in it, so the
+                // card never changes height as someone types.
+                Text(c.blockBottomText).font(PosterFont.baloo(18)).foregroundStyle(PosterPurpose.ink)
+                    .lineSpacing(-2)
+                    .lineLimit(2).minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                if !c.blockBottomChip.isEmpty {
+                    Text(c.blockBottomChip)
+                        .font(PosterFont.nunito(12)).foregroundStyle(bottomChipFg)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(bottomChipBg, in: Capsule())
+                        .fixedSize()
                 }
             }
-            .padding(.top, 14)
+            .padding(.top, 12)
             .overlay(alignment: .top) {
-                Rectangle().fill(a.tint.opacity(0.6)).frame(height: 2).offset(y: 1)
+                Rectangle().fill(a.tint.opacity(0.6)).frame(height: 1.5)
             }
         }
     }
@@ -461,7 +586,7 @@ struct PosterView: View {
     private var bottomChipBg: Color { p == .adopt ? Color(hex: 0xE7F5E4) : a.tint }
     private var bottomChipFg: Color { p == .adopt ? Color(hex: 0x417F46) : a.deep }
 
-    // MARK: - Contact bar (band 7) / QR
+    // MARK: - Contact bar / QR
 
     @ViewBuilder
     private var contactArea: some View {
@@ -487,7 +612,6 @@ struct PosterView: View {
             .padding(.horizontal, 24).padding(.vertical, 14)
             .background(a.deep, in: RoundedRectangle(cornerRadius: 32))
             .shadow(color: a.deep.opacity(0.7), radius: 15, y: 12)
-            .place(m, 780, w: Self.width - 2 * m, align: .center)
         } else {
             HStack(spacing: 16) {
                 RoundedRectangle(cornerRadius: 12).fill(PosterPurpose.cream)
@@ -501,15 +625,11 @@ struct PosterView: View {
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
             .background(a.deep, in: RoundedRectangle(cornerRadius: 32))
-            .place(m, 780, w: Self.width - 2 * m, align: .center)
         }
     }
 
-    // MARK: - Signature + tagline
+    // MARK: - Signature + tagline (the bottom corners)
 
-    // Signature + tagline live in the bottom corners, below the contact bar
-    // (per user request — the design tucked them just above it, which crowded
-    // the contact section).
     private var signature: some View {
         HStack(spacing: 7) {
             PosterPaw(color: p.sigPaw, width: 16)
@@ -517,14 +637,113 @@ struct PosterView: View {
                 .font(PosterFont.nunito(9.5)).tracking(1)
                 .foregroundStyle(p.eyebrow)
         }
-        .place(m, 906, w: Self.width - 2 * m, align: .trailing)
     }
 
     private var taglineView: some View {
         Text(p.tagline)
             .font(PosterFont.nunito(9.5)).tracking(1)
             .foregroundStyle(p.taglineColor)
-            .place(m, 908, w: Self.width - 2 * m, align: .leading)
+    }
+}
+
+// MARK: - Reveal
+
+/// How much of the poster has arrived. Every flag is one band; the ceremony
+/// flips them forward one at a time (monotonic — nothing ever un-reveals).
+struct PosterReveal: Equatable {
+    var ground = true
+    var hero = true
+    var peelL = true
+    var peelR = true
+    var kicker = true
+    var name = true
+    var chips = [true, true, true]
+    var block = true
+    var bar = true
+    var sig = true
+    /// Reduce Motion: bands fade in place — no scale, lift or travel.
+    var reduceMotion = false
+
+    static let complete = PosterReveal()
+    static func hidden(reduceMotion: Bool) -> PosterReveal {
+        PosterReveal(ground: false, hero: false, peelL: false, peelR: false, kicker: false, name: false,
+                     chips: [false, false, false], block: false, bar: false, sig: false,
+                     reduceMotion: reduceMotion)
+    }
+}
+
+// MARK: - Entrance modifiers (identity once shown)
+
+/// washUp: the ground floods up from the bottom (scaleY 0→1, opacity .4→1).
+private struct WashUp: ViewModifier {
+    let shown: Bool
+    let reduce: Bool
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(x: 1, y: shown || reduce ? 1 : 0.001, anchor: .bottom)
+            .opacity(shown ? 1 : 0)
+    }
+}
+
+/// heroLift: translateY 46→0, scale .8→1, blur 9→0.
+private struct HeroLift: ViewModifier {
+    let shown: Bool
+    let reduce: Bool
+    func body(content: Content) -> some View {
+        content
+            .blur(radius: shown || reduce ? 0 : 9)
+            .scaleEffect(shown || reduce ? 1 : 0.8)
+            .offset(y: shown || reduce ? 0 : 46)
+            .opacity(shown ? 1 : 0)
+    }
+}
+
+/// peel: from (dx, dy) and scale .5 to rest, turning to its final angle.
+private struct Peel: ViewModifier {
+    let shown: Bool
+    let dx: CGFloat
+    let dy: CGFloat
+    let angle: Double
+    let reduce: Bool
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(shown || reduce ? angle : 0))
+            .scaleEffect(shown || reduce ? 1 : 0.5)
+            .offset(x: shown || reduce ? 0 : dx, y: shown || reduce ? 0 : dy)
+            .opacity(shown ? 1 : 0)
+    }
+}
+
+/// slam: scale 1.7→1 (the spring supplies the overshoot).
+private struct Slam: ViewModifier {
+    let shown: Bool
+    let reduce: Bool
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || reduce ? 1 : 1.7)
+            .opacity(shown ? 1 : 0)
+    }
+}
+
+/// pop: scale .7→1 (spring overshoots) + translateY 8→0.
+private struct Pop: ViewModifier {
+    let shown: Bool
+    let reduce: Bool
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(shown || reduce ? 1 : 0.7)
+            .offset(y: shown || reduce ? 0 : 8)
+            .opacity(shown ? 1 : 0)
+    }
+}
+
+/// riseIn: translateY 10→0 + fade.
+private struct RiseIn: ViewModifier {
+    let shown: Bool
+    func body(content: Content) -> some View {
+        content
+            .offset(y: shown ? 0 : 10)
+            .opacity(shown ? 1 : 0)
     }
 }
 

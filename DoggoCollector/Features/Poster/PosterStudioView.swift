@@ -31,12 +31,18 @@ struct PosterStudioView: View {
     @State private var ceremonyID = 0
 
     @State private var poster: Poster?
-    @State private var traits: PosterTraitSet?
-    @State private var heroImage: UIImage?
-    @State private var polaroids: [UIImage?] = []
+    /// The (dummy, seeded) traits for each purpose — resolved up front so the
+    /// pre-flight's miniatures show the poster you'll actually get.
+    @State private var purposeTraits: [PosterPurpose: PosterTraitSet] = [:]
+    @State private var images = PosterImages()
     @State private var swarmTiles: [PosterCeremonyView.SwarmTile] = []
     @State private var shareImage: UIImage?
     @State private var showShare = false
+
+    @State private var hinge: DoggoHingeStatus = .unknown
+    @Environment(DisplayMetrics.self) private var displayMetrics
+    /// The global frame of the safe area — how the stage learns the insets.
+    @State private var safeFrame: CGRect = .zero
 
     /// Shared between the pre-flight grid and the ceremony swarm so each photo
     /// flies from its exact grid cell into the orbit (one continuous element).
@@ -55,40 +61,55 @@ struct PosterStudioView: View {
     private var photos: [DogPhoto] { dog.sortedPhotos }
 
     var body: some View {
+        // The studio's root is one full-screen reader: its size IS the display,
+        // its origin the display's corner, and every phase is laid out in those
+        // screen coordinates from the stage computed right here — nothing is
+        // stored, so nothing can feed back into the measurement.
+        // A navigation stack only for its bar: on iPhone Duo the ✕ is a real
+        // toolbar item, so the system puts it where every other Duo screen's is
+        // — the top of its vertical bar (or top-right, where the bars stay
+        // horizontal). The iPhone has no side bar; its ✕ stays in the studio's
+        // own bottom bar and the navigation bar is hidden.
+        NavigationStack {
         ZStack {
-            switch phase {
-            case .preflight:
-                // No .transition here: it would override the grid→orbit matched
-                // geometry (the photos would cross-fade instead of flying). The
-                // dark pre-flight bg matches the ceremony's, so the swap reads as
-                // the photos lifting off the grid rather than a screen change.
-                PosterPreflightView(
-                    dog: dog, photos: photos, purpose: $purpose, heroPhotoID: $heroPhotoID,
-                    pickerItems: $pickerItems, isImporting: isImporting, tileNS: tileNS,
-                    onMake: makePoster, onClose: { dismiss() })
-
-            case .ceremony:
-                if let poster {
-                    PosterCeremonyView(
-                        model: renderModel(poster), swarmTiles: swarmTiles, tileNS: tileNS,
-                        reduceMotion: reduceMotion,
-                        onSkip: {}, onFinished: { withAnimation(.easeInOut(duration: 0.3)) { phase = .edit } })
-                    .id(ceremonyID)
+            // A view that respects the safe area, only to measure it. Depends
+            // on the window alone (never on the content), so it can't loop.
+            Color.clear
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global).halfPointRounded } action: {
+                    safeFrame = $0
                 }
-
-            case .edit:
-                if let poster {
-                    // Instant swap onto the identically-positioned card; the
-                    // editor animates only its own chrome in (PosterEditView).
-                    PosterEditView(
-                        poster: poster, heroImage: heroImage, polaroids: polaroids, photos: photos,
-                        onShare: share, onClose: { dismiss() },
-                        onPickHero: pickHero)
+            GeometryReader { geo in
+            let stage = PosterStage.resolve(.measure(geo, safeFrame: safeFrame), hinge: hinge,
+                                            displayCorner: displayMetrics.displayCornerRadius)
+            phaseContent(stage)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                // Folding, unfolding or turning glides the card to its new place.
+                .animation(.smooth(duration: 0.4), value: stage.posterRect)
+                // On iPhone Duo the status bar hides (as in Photos' editor) so
+                // the card can run to the display's edge. The iPhone keeps it:
+                // there the safe area is what keeps the kicker clear of the
+                // Dynamic Island, and hiding the bar drops that inset.
+                .statusBarHidden(stage.isStudioLayout)
+                .toolbar {
+                    if stage.isStudioLayout {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            // A plain icon: the bar supplies the glass circle.
+                            Button { dismiss() } label: {
+                                Label("Close", systemImage: "xmark").labelStyle(.iconOnly)
+                            }
+                        }
+                    }
                 }
+                .toolbar(stage.isStudioLayout ? .visible : .hidden, for: .navigationBar)
+                .toolbarBackground(.hidden, for: .navigationBar)
             }
+            .ignoresSafeArea()
         }
-        // The poster studio is a full-bleed canvas + ceremony.
-        .doggoImmersiveSurface()
+        }
+        .onHingeStatusChange { status in
+            withAnimation(.smooth(duration: 0.4)) { hinge = status }
+        }
+        .task { await prepareTraits() }
         .task { await prepareImages() }
         .onChange(of: pickerItems) { _, items in
             guard !items.isEmpty else { return }
@@ -102,18 +123,70 @@ struct PosterStudioView: View {
         }
     }
 
+    @ViewBuilder
+    private func phaseContent(_ stage: PosterStage) -> some View {
+        switch phase {
+        case .preflight:
+            // No .transition here: it would override the grid→orbit matched
+            // geometry (the photos would cross-fade instead of flying). The
+            // dark pre-flight bg matches the ceremony's, so the swap reads as
+            // the photos lifting off the grid rather than a screen change.
+            PosterPreflightView(
+                dog: dog, photos: photos, purpose: $purpose, heroPhotoID: $heroPhotoID,
+                pickerItems: $pickerItems, isImporting: isImporting, tileNS: tileNS,
+                stage: stage, previews: previews, onMake: makePoster, onClose: { dismiss() })
+
+        case .ceremony:
+            if let poster {
+                PosterCeremonyView(
+                    model: renderModel(poster), stage: stage, swarmTiles: swarmTiles, tileNS: tileNS,
+                    dogName: dog.name, photoCount: photos.count, readings: readings(for: poster.purpose),
+                    reduceMotion: reduceMotion,
+                    onFinished: { withAnimation(.easeInOut(duration: 0.3)) { phase = .edit } })
+                .id(ceremonyID)
+            }
+
+        case .edit:
+            if let poster {
+                // Instant swap onto the identically-positioned card; the
+                // editor animates only its own chrome in.
+                PosterEditView(
+                    poster: poster, images: images, photos: photos, stage: stage, dogName: dog.name,
+                    onShare: share, onClose: { dismiss() },
+                    onPickHero: pickHero)
+            }
+        }
+    }
+
     // MARK: - Render model
 
     private func renderModel(_ poster: Poster) -> PosterRenderModel {
-        PosterRenderModel(
-            purpose: poster.purpose,
-            accent: poster.purpose.accent(poster.accentIndex),
-            layout: poster.layout,
-            content: poster.content,
-            chips: poster.visibleChips.map(\.text),
-            hero: heroImage,
-            polaroids: polaroids,
-            numberVisible: poster.numberVisible)
+        images.model(for: poster)
+    }
+
+    /// A miniature of the dog's poster for each purpose, for the pre-flight.
+    private var previews: [PosterPurpose: PosterRenderModel] {
+        let username = authProvider.currentUsername ?? ""
+        var out: [PosterPurpose: PosterRenderModel] = [:]
+        for (purpose, set) in purposeTraits {
+            out[purpose] = images.model(
+                purpose: purpose,
+                content: PosterContent.make(purpose: purpose, dog: dog, traits: set, username: username),
+                chips: set.chips.filter(\.enabled).prefix(3).map(\.text))
+        }
+        return out
+    }
+
+    /// What Scout "reads" off the photos, ticked off during the ceremony — the
+    /// look-for line's parts and the collar.
+    private func readings(for purpose: PosterPurpose) -> [String] {
+        guard let set = purposeTraits[purpose] else { return [] }
+        var items = set.descriptorLine
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces).capitalizedFirst }
+            .filter { !$0.isEmpty }
+        if !set.collarLabel.isEmpty { items.append(set.collarLabel.capitalizedFirst) }
+        return Array(items.prefix(5))
     }
 
     // MARK: - Actions
@@ -121,16 +194,16 @@ struct PosterStudioView: View {
     private func makePoster() {
         Task {
             let set: PosterTraitSet
-            if let existing = traits { set = existing }
+            if let known = purposeTraits[purpose] { set = known }
             else { set = await traitProvider.traits(for: dog, purpose: purpose) }
-            traits = set
             let username = authProvider.currentUsername ?? ""
             let p = Poster(purpose: purpose, dog: dog)
             p.content = PosterContent.make(purpose: purpose, dog: dog, traits: set, username: username)
             p.chips = set.chips
             p.heroPhotoID = heroPhotoID ?? dog.coverPhoto?.id
-            // Photo-led when there's no confident cutout.
-            p.layout = heroImage == nil ? .photoLed : .heroCentred
+            // Cut-out by default; it renders photo-led on its own if the
+            // cutout isn't confident.
+            p.layout = .heroCentred
             modelContext.insert(p)
             try? modelContext.save()
             poster = p
@@ -168,6 +241,14 @@ struct PosterStudioView: View {
 
     // MARK: - Image resolution
 
+    private func prepareTraits() async {
+        var found: [PosterPurpose: PosterTraitSet] = [:]
+        for purpose in PosterPurpose.allCases {
+            found[purpose] = await traitProvider.traits(for: dog, purpose: purpose)
+        }
+        purposeTraits = found
+    }
+
     private func prepareImages() async {
         // Swarm: the whole gallery flying (capped for perf), carried WITH their
         // photo ids so each ceremony tile matches its grid cell.
@@ -186,21 +267,20 @@ struct PosterStudioView: View {
         let polaroidImgs = await decodeAll(Array(others), size: .card)
 
         var cutout: UIImage?
-        var layoutForNoCutout = false
+        var photo: UIImage?
         if let heroPhoto, let full = PhotoDecoder.image(from: heroPhoto.imageData, size: .document, cacheKey: "poster-hero-\(heroPhoto.id)") {
+            photo = full
             if let result = await SubjectCutout.cutout(from: full), result.coverage > 0.02 {
                 cutout = result.image
-            } else {
-                cutout = full   // photo-led fallback uses the raw photo
-                layoutForNoCutout = true
             }
         }
 
         await MainActor.run {
-            polaroids = polaroidImgs
-            heroImage = cutout
-            if let poster, layoutForNoCutout { poster.layout = .photoLed }
-            else if let poster, poster.layout == .photoLed, !layoutForNoCutout, cutout != nil { poster.layout = .heroCentred }
+            // Both forms are kept: the hero layouts show the cutout, photo-led
+            // the photo. With no confident cutout the poster is photo-led.
+            // (The poster's own layout choice is left alone — PosterImages
+            // renders photo-led whenever there's no cutout to show.)
+            images = PosterImages(cutout: cutout, photo: photo, polaroids: polaroidImgs)
         }
     }
 
