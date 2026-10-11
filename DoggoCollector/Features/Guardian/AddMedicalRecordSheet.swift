@@ -44,6 +44,7 @@ struct AddMedicalRecordSheet: View {
             }
         }
         .background { LivingBackground() }
+        .trackScreen("add_medical_record")
         .presentationDetents([.height(230)])
         .presentationDragIndicator(.visible)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
@@ -230,6 +231,11 @@ struct AddMedicalRecordSheet: View {
             modelContext.insert(attachment)
         }
         try? modelContext.save()
+        EventTracker.track("medical_record_added", [
+            "dog_id": .id(dog.id), "type": .string(recordType),
+            "attachments": .int(pendingAttachments.count),
+            "pdfs": .int(pendingAttachments.filter(\.isPDF).count),
+        ])
         dismiss()
         onToast("Record saved \u{2713}")
     }

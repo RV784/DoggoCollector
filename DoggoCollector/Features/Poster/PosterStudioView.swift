@@ -3,11 +3,12 @@
 //  DoggoCollector
 //
 //  The Poster Maker host: pre-flight → ceremony → editor, presented as a
-//  fullScreenCover from a dog's gallery. Owns the persisted `Poster`, resolves
-//  the dummy traits (the seam a real photo model drops into) and the real
-//  Vision cutout, and hands a `PosterRenderModel` to each stage. The ceremony
-//  runs over the trait/cutout pass — by the time it lands, the model is ready
-//  (and if it isn't, a poster still gets made, fields empty, per the spec).
+//  fullScreenCover from a dog's gallery. Owns the persisted `Poster`, reads
+//  the dog's photos with Vision (DogAppearanceAnalyzer — coat, markings,
+//  ears, tail) from the moment the studio opens, resolves the hero cutout,
+//  and hands a `PosterRenderModel` to each stage. If the read isn't done when
+//  Make is tapped, the poster waits a moment, then goes with what's read so
+//  far — fields left blank, never guessed.
 //
 
 import SwiftUI
@@ -31,9 +32,16 @@ struct PosterStudioView: View {
     @State private var ceremonyID = 0
 
     @State private var poster: Poster?
-    /// The (dummy, seeded) traits for each purpose — resolved up front so the
-    /// pre-flight's miniatures show the poster you'll actually get.
+    /// The traits for each purpose — resolved up front so the pre-flight's
+    /// miniatures show the poster you'll actually get, and refreshed as each
+    /// photo is read.
     @State private var purposeTraits: [PosterPurpose: PosterTraitSet] = [:]
+    /// What Vision has read off the photos so far.
+    @State private var appearance: DogAppearanceSummary?
+    @State private var galleryReadDone = false
+    @State private var isReadingGallery = false
+    /// Photos arrived while a read was running — read again when it ends.
+    @State private var needsReread = false
     @State private var images = PosterImages()
     @State private var swarmTiles: [PosterCeremonyView.SwarmTile] = []
     @State private var shareImage: UIImage?
@@ -48,7 +56,9 @@ struct PosterStudioView: View {
     /// flies from its exact grid cell into the orbit (one continuous element).
     @Namespace private var tileNS
 
-    private let traitProvider: PosterTraitProviding = MockPosterTraitProvider()
+    /// How many photos Vision reads (in gallery order) —
+    /// enough to agree on a dog's look, few enough to finish while you pick.
+    private static let photosToRead = 12
 
     enum Phase { case preflight, ceremony, edit }
 
@@ -109,6 +119,7 @@ struct PosterStudioView: View {
         .onHingeStatusChange { status in
             withAnimation(.smooth(duration: 0.4)) { hinge = status }
         }
+        .trackScreen("poster_studio")
         .task { await prepareTraits() }
         .task { await prepareImages() }
         .onChange(of: pickerItems) { _, items in
@@ -177,16 +188,13 @@ struct PosterStudioView: View {
         return out
     }
 
-    /// What Scout "reads" off the photos, ticked off during the ceremony — the
-    /// look-for line's parts and the collar.
+    /// What Scout ticks off during the ceremony.
     private func readings(for purpose: PosterPurpose) -> [String] {
         guard let set = purposeTraits[purpose] else { return [] }
-        var items = set.descriptorLine
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces).capitalizedFirst }
-            .filter { !$0.isEmpty }
-        if !set.collarLabel.isEmpty { items.append(set.collarLabel.capitalizedFirst) }
-        return Array(items.prefix(5))
+        // What Vision found in the photos; failing that (no dog found, or the
+        // Simulator), the facts going onto the poster.
+        if !set.readings.isEmpty { return set.readings }
+        return Array(set.chips.filter(\.enabled).map(\.text).prefix(5))
     }
 
     // MARK: - Actions
@@ -194,6 +202,13 @@ struct PosterStudioView: View {
     private func makePoster() {
         Task {
             let set: PosterTraitSet
+            // Give an unfinished read a moment to land, then go with what's
+            // been read — never hold the poster hostage to the last photo.
+            var waited = 0.0
+            while !galleryReadDone && waited < 2.5 {
+                try? await Task.sleep(for: .milliseconds(100))
+                waited += 0.1
+            }
             if let known = purposeTraits[purpose] { set = known }
             else { set = await traitProvider.traits(for: dog, purpose: purpose) }
             let username = authProvider.currentUsername ?? ""
@@ -206,6 +221,8 @@ struct PosterStudioView: View {
             p.layout = .heroCentred
             modelContext.insert(p)
             try? modelContext.save()
+            EventTracker.track("poster_created", ["dog_id": .id(dog.id), "poster_id": .id(p.id),
+                                                  "purpose": .string(p.purposeRaw)])
             poster = p
             ceremonyID += 1
             // The matched-geometry flight (grid photos → orbit ring) rides this
@@ -218,6 +235,9 @@ struct PosterStudioView: View {
         guard let poster else { return }
         shareImage = PosterRenderer.render(renderModel(poster))
         if shareImage != nil { showShare = true }
+        EventTracker.track("poster_shared", ["dog_id": .id(dog.id), "poster_id": .id(poster.id),
+                                             "purpose": .string(poster.purposeRaw), "layout": .string(poster.layoutRaw),
+                                             "number_visible": .bool(poster.numberVisible)])
     }
 
     private var shareCaption: String {
@@ -241,12 +261,46 @@ struct PosterStudioView: View {
 
     // MARK: - Image resolution
 
+    private var traitProvider: KnownFactsPosterTraitProvider {
+        KnownFactsPosterTraitProvider(appearance: appearance)
+    }
+
+    /// The known facts straight away, then Vision's read of the photos.
     private func prepareTraits() async {
+        await rebuildTraits()
+        await readGallery()
+    }
+
+    private func rebuildTraits() async {
         var found: [PosterPurpose: PosterTraitSet] = [:]
         for purpose in PosterPurpose.allCases {
             found[purpose] = await traitProvider.traits(for: dog, purpose: purpose)
         }
         purposeTraits = found
+    }
+
+    /// Reads the photos one after another (never concurrently — decision
+    /// #16), refreshing the traits after each. Photos read before come back
+    /// from their stored result instantly.
+    private func readGallery() async {
+        // One read at a time: a second caller just asks for another pass.
+        guard !isReadingGallery else { needsReread = true; return }
+        isReadingGallery = true
+        galleryReadDone = false
+        repeat {
+            needsReread = false
+            var reads: [PhotoAppearance] = []
+            for photo in photos.prefix(Self.photosToRead) {
+                if Task.isCancelled { break }
+                guard let read = await DogAppearance.read(photo) else { continue }
+                reads.append(read)
+                appearance = DogAppearanceSummary.make(from: reads, dog: dog)
+                await rebuildTraits()
+            }
+            try? modelContext.save()
+        } while needsReread && !Task.isCancelled
+        isReadingGallery = false
+        galleryReadDone = true
     }
 
     private func prepareImages() async {
@@ -305,5 +359,6 @@ struct PosterStudioView: View {
         guard added else { return }
         try? modelContext.save()
         await prepareImages()
+        await readGallery()
     }
 }

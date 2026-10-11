@@ -138,6 +138,7 @@ struct CarePlaceShowcase: View {
     private var googleMapsChip: some View {
         if let url = selected?.googleMapsURL {
             Button {
+                EventTracker.track("care_place_action", ["action": "google_maps", "name": .optional(selected?.name)])
                 UIApplication.shared.open(url)
             } label: {
                 Label("Google Maps", systemImage: "arrow.up.right.square")

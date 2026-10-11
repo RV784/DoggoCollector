@@ -20,7 +20,7 @@ struct DoggoCollectorApp: App {
     // Constructed at launch so its Transaction.updates listener is alive
     // from the start (refunds/Ask-to-Buy approvals can arrive any time),
     // per Apple's StoreKit 2 guidance — see GuardianEntitlementStore.
-    @State private var entitlements = GuardianEntitlementStore()
+    @State private var entitlements: GuardianEntitlementStore
     /// The device display's corner radius, resolved once at the window root
     /// (must be read here, not inside a NavigationStack — see DisplayMetrics).
     @State private var displayMetrics = DisplayMetrics()
@@ -47,8 +47,14 @@ struct DoggoCollectorApp: App {
         // A Supabase account (Apple/Google) in front of the local username.
         let auth = AccountAuthProvider(local: UsernameAuthProvider(modelContext: modelContainer.mainContext))
         _authProvider = State(initialValue: auth)
-        // Backs up everything except dog pictures once the user is signed in.
-        SupabaseSync.shared.start(container: modelContainer, auth: auth)
+        let store = GuardianEntitlementStore()
+        _entitlements = State(initialValue: store)
+        // Backs up everything except dog pictures once the user is signed in,
+        // and records what they do (EventTracker → the `events` table).
+        SupabaseSync.shared.start(container: modelContainer, auth: auth, entitlements: store)
+        // Firebase Analytics (decision #52) — a no-op until
+        // GoogleService-Info.plist is in the bundle.
+        EventTracker.shared.start()
     }
 
     var body: some Scene {
@@ -58,9 +64,15 @@ struct DoggoCollectorApp: App {
                 .environment(sync)
                 .environment(entitlements)
                 // Upload on sign-in and whenever the app comes or goes.
-                .task(id: authProvider.userID) { await sync.syncNow() }
+                // A brand-new sign-in is always "due" (no previous sync for
+                // that account); otherwise at most every 12h (decision #51).
+                .task(id: authProvider.userID) {
+                    EventTracker.shared.identify(accountID: authProvider.accountID)
+                    await sync.syncIfDue()
+                }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase != .inactive { sync.schedule(after: .milliseconds(500)) }
+                    if phase != .inactive { Task { await sync.syncIfDue() } }
+                    if phase == .active { sync.refreshAnalyticsUserProperties() }
                 }
                 .environment(displayMetrics)
                 // Resolve the display's corner radius at the window root, where

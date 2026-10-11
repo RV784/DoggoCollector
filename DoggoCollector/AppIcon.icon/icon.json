@@ -1,0 +1,124 @@
+{
+  "color-space-for-untagged-svg-colors" : "display-p3",
+  "features" : [
+    "refractivity",
+    "specular-location"
+  ],
+  "fill" : {
+    "automatic-gradient" : "display-p3:0.87095,0.96783,0.61499,1.00000"
+  },
+  "groups" : [
+    {
+      "blend-mode" : "plus-darker",
+      "blur-material" : 0.6,
+      "hidden" : false,
+      "layers" : [
+        {
+          "image-name" : "Solid_white.svg.png",
+          "name" : "Solid_white.svg",
+          "position" : {
+            "scale" : 0.4,
+            "translation-in-points" : [
+              138,
+              1000
+            ]
+          }
+        }
+      ],
+      "lighting" : "individual",
+      "refractivity" : {
+        "depth" : 0,
+        "enabled" : true,
+        "strength" : 0.5928515625
+      },
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 1
+      },
+      "specular" : "outside",
+      "translucency" : {
+        "enabled" : true,
+        "value" : 1
+      }
+    },
+    {
+      "layers" : [
+        {
+          "fill" : "none",
+          "glass" : false,
+          "hidden" : false,
+          "image-name" : "IMG_3948.HEIC",
+          "name" : "IMG_3948",
+          "position" : {
+            "scale" : 0.5,
+            "translation-in-points" : [
+              -83,
+              -192
+            ]
+          }
+        }
+      ],
+      "lighting" : "combined",
+      "refractivity" : {
+        "depth" : 0.9573046875,
+        "enabled" : true,
+        "strength" : -0.95453125
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "layers" : [
+
+      ],
+      "position" : {
+        "scale" : 1,
+        "translation-in-points" : [
+          2,
+          1
+        ]
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    },
+    {
+      "layers" : [
+
+      ],
+      "lighting" : "combined",
+      "refractivity" : {
+        "depth" : 0.9573046875,
+        "enabled" : true,
+        "strength" : -0.95453125
+      },
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.3
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

@@ -90,6 +90,7 @@ struct PhotoViewerView: View {
                 .allowsHitTesting(!chromeHidden)
             }
         }
+        .trackScreen("photo_viewer")
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         // Full-bleed photography: use the whole display rather than leaving a
@@ -296,6 +297,8 @@ struct PhotoViewerView: View {
         let photo = all[idx]
         let wasCover = photo.isCover
         let remaining = all.filter { $0.id != photo.id }
+        EventTracker.track("photo_deleted", ["dog_id": .id(dog.id), "was_cover": .bool(wasCover),
+                                             "remaining": .int(remaining.count)])
 
         modelContext.delete(photo)
         PhotoDecoder.evict(id: photo.id.uuidString)

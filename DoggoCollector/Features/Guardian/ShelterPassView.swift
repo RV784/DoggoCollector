@@ -64,6 +64,7 @@ struct ShelterPassView: View {
                     }
                 }
         }
+        .trackScreen("shelter_pass")
         .task { await prepare() }
         .sheet(isPresented: $showActivitySheet) {
             if let pdfURL { ActivityView(activityItems: [pdfURL]) }
@@ -120,6 +121,7 @@ struct ShelterPassView: View {
 
     private func printPass() {
         guard let url = renderPassPDF() else { return }
+        EventTracker.track("shelter_pass_printed", ["dog_id": .id(dog.id)])
         let printInfo = UIPrintInfo(dictionary: nil)
         printInfo.outputType = .general
         printInfo.jobName = "\(dog.name) Shelter Pass"
@@ -131,6 +133,7 @@ struct ShelterPassView: View {
 
     private func sharePass() {
         guard let url = renderPassPDF() else { return }
+        EventTracker.track("shelter_pass_shared", ["dog_id": .id(dog.id)])
         pdfURL = url
         showActivitySheet = true
     }

@@ -78,7 +78,9 @@ struct HandoverAcceptSheet: View {
                 let dog = try HandoverMaterializer.materialize(acceptance, into: modelContext)
                 await MedicationReminder.sweep(dogs: [dog])
                 acceptedDogName = dog.name
+                EventTracker.track("handover_accepted", ["dog_id": .id(dog.id)])
             } catch {
+                EventTracker.track("handover_accept_failed", ["error": .string(error.localizedDescription)])
                 errorMessage = error.localizedDescription
             }
             isAccepting = false

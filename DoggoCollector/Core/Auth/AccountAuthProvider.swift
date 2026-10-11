@@ -91,6 +91,7 @@ final class AccountAuthProvider: AuthProviding {
 
     func signUp(username: String) throws {
         try local.signUp(username: username)
+        EventTracker.track("username_set", ["from_provider_suggestion": .bool(username == suggestedUsername)])
         pushUsername()
     }
 
@@ -142,11 +143,17 @@ final class AccountAuthProvider: AuthProviding {
     /// Runs the Apple sign-in sheet directly (for a custom-styled button —
     /// the system `SignInWithAppleButton` can't be restyled).
     func signInWithApple() async throws {
+        EventTracker.track("sign_in_started", ["provider": "apple"])
         let request = ASAuthorizationAppleIDProvider().createRequest()
         prepareAppleRequest(request)
         let runner = AppleAuthorizationRunner()
         let result = await runner.run(request)
-        try await completeAppleSignIn(result)
+        do {
+            try await completeAppleSignIn(result)
+        } catch {
+            Self.trackFailure(error, provider: "apple")
+            throw error
+        }
     }
 
     func completeAppleSignIn(_ result: Result<ASAuthorization, Error>) async throws {
@@ -168,6 +175,7 @@ final class AccountAuthProvider: AuthProviding {
             credentials: OpenIDConnectCredentials(provider: .apple, idToken: idToken, nonce: currentAppleNonce)
         )
         apply(session)
+        EventTracker.track("sign_in_succeeded", ["provider": "apple", "new_account": .bool(session.user.createdAt > Date.now.addingTimeInterval(-60))])
         await adoptServerUsernameIfNeeded()
     }
 
@@ -175,16 +183,24 @@ final class AccountAuthProvider: AuthProviding {
 
     func signInWithGoogle() async throws {
         guard let client = SupabaseService.client else { return }
+        EventTracker.track("sign_in_started", ["provider": "google"])
         isSigningIn = true
         defer { isSigningIn = false }
-        let session = try await client.auth.signInWithOAuth(
-            provider: .google,
-            redirectTo: SupabaseConfig.redirectURL
-        ) { webSession in
-            // Don't share Safari cookies — every sign-in is an explicit choice.
-            webSession.prefersEphemeralWebBrowserSession = true
+        let session: Session
+        do {
+            session = try await client.auth.signInWithOAuth(
+                provider: .google,
+                redirectTo: SupabaseConfig.redirectURL
+            ) { webSession in
+                // Don't share Safari cookies — every sign-in is an explicit choice.
+                webSession.prefersEphemeralWebBrowserSession = true
+            }
+        } catch {
+            Self.trackFailure(error, provider: "google")
+            throw error
         }
         apply(session)
+        EventTracker.track("sign_in_succeeded", ["provider": "google", "new_account": .bool(session.user.createdAt > Date.now.addingTimeInterval(-60))])
         if let name = session.user.userMetadata["full_name"]?.stringValue?
             .split(separator: " ").first.map(String.init) {
             suggestedUsername = name
@@ -197,6 +213,10 @@ final class AccountAuthProvider: AuthProviding {
     /// Signs out of the account. The local username/profile is left alone —
     /// signing back in with the same account picks up where it left off.
     func signOut() {
+        if isSignedIn {
+            EventTracker.track("signed_out", [:])
+            EventTracker.shared.identify(accountID: nil)
+        }
         userID = nil
         email = nil
         providerName = nil
@@ -215,6 +235,14 @@ final class AccountAuthProvider: AuthProviding {
     }
 
     // MARK: - Helpers
+
+    /// A user backing out of the sheet isn't a failure worth alarming on.
+    private static func trackFailure(_ error: Error, provider: String) {
+        let cancelled = (error as? ASAuthorizationError)?.code == .canceled
+            || (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
+        EventTracker.track(cancelled ? "sign_in_cancelled" : "sign_in_failed",
+                           ["provider": .string(provider), "error": .string(error.localizedDescription)])
+    }
 
     private static func randomNonce(length: Int = 32) -> String {
         let charset = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVXYZabcdefghijklmnopqrstuvwxyz-._")

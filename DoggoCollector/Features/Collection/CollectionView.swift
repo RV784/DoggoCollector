@@ -510,6 +510,7 @@ struct CollectionView: View {
                 ) {}
             }
         }
+        .trackScreen("pack")
         .task {
             // Order matters: lift legacy single photos into the gallery
             // first, so the repair pass below sees (and can shrink) the
@@ -872,6 +873,7 @@ struct CollectionView: View {
     }
 
     private func openCamera() {
+        EventTracker.track("camera_opened", ["source": "pack"])
         withAnimation(morphOpenAnimation) { surfaceState = .camera }
         // Mount the live feed only once the growth is visually complete, so
         // the camera view's setup never costs a frame mid-morph.
@@ -882,11 +884,15 @@ struct CollectionView: View {
     }
 
     private func closeCamera() {
+        EventTracker.track("camera_closed", ["source": "pack"])
         showCameraFeed = false
         withAnimation(morphCloseAnimation) { surfaceState = .idle }
     }
 
     private func handleCaught(_ draft: CatchDraft) {
+        EventTracker.track("burst_finished", ["shots": .int(draft.shots.count),
+                                              "breed_guess": .optional(draft.breed?.breedName),
+                                              "breed_confidence": .optional(draft.breed?.confidence)])
         catchDraft = draft
         // The feed stays mounted into the transition: its shot-stack
         // thumbnails are the geometry the Gotcha deck's cards fly out of
@@ -909,6 +915,7 @@ struct CollectionView: View {
             returnToIdle()
             toastMessage = count == 1 ? "Added to \(dog.name) \u{2713}" : "\(count) photos added to \(dog.name) \u{2713}"
         case .discarded:
+            EventTracker.track("catch_discarded", ["shots": .int(catchDraft?.shots.count ?? 0)])
             catchDraft?.discard()
             withAnimation(morphAnimation) { surfaceState = .idle }
         }

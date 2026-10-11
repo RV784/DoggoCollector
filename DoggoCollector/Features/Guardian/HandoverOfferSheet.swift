@@ -88,7 +88,9 @@ struct HandoverOfferSheet: View {
                 let url = try await provider.offer(dog)
                 dog.handoverOfferURLString = url.absoluteString
                 inviteURL = url
+                EventTracker.track("handover_offered", ["dog_id": .id(dog.id)])
             } catch {
+                EventTracker.track("handover_offer_failed", ["error": .string(error.localizedDescription)])
                 errorMessage = error.localizedDescription
             }
             isCreating = false

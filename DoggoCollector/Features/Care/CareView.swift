@@ -122,6 +122,7 @@ struct CareView: View {
         // the user picks another (and again whenever the list changes).
         .onChange(of: places?.map(\.id)) { _, _ in keepFocusValid() }
         .onChange(of: isWide) { _, _ in keepFocusValid() }
+        .trackScreen("nearby_care")
         .navigationBarBackButtonHidden(true)
         .toolbar {
             // No .glassCircleChrome() on toolbar item content — the native
@@ -175,6 +176,8 @@ struct CareView: View {
     }
 
     private func select(_ place: CarePlace) {
+        EventTracker.track("care_place_opened", ["category": .string("\(place.category)"), "name": .string(place.name),
+                                                 "distance_m": .double(place.distanceMeters)])
         if isWide {
             withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { focusedPlace = place }
         } else {
@@ -427,8 +430,12 @@ struct CareView: View {
                 places = result
                 lastSearchRadiusKm = searchedRadius
             }
+            EventTracker.track("care_searched", ["category": .string("\(category)"), "results": .int(result.count),
+                                                 "radius_km": .double(searchedRadius)])
         } catch {
             _ = await minimumDelay
+            EventTracker.track("care_search_failed", ["category": .string("\(category)"),
+                                                      "error": .string(error.localizedDescription)])
             withAnimation(.easeInOut(duration: 0.3)) {
                 searchFailed = true
             }

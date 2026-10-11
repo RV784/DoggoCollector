@@ -77,6 +77,7 @@ struct GuardianDossierView: View {
         }
         .sheet(isPresented: $showClinicPicker) {
             ClinicPickerSheet(dog: dog) { place in
+                EventTracker.track("clinic_assigned", ["dog_id": .id(dog.id), "clinic": .string(place.name)])
                 dog.assignedClinicName = place.name
                 dog.assignedClinicPhone = place.phoneNumber
                 dog.assignedClinicAddress = place.address

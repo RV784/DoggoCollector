@@ -114,6 +114,7 @@ struct CardDetailView: View {
                 .padding(DoggoSpacing.lg)
         }
         .toast(message: $toastMessage)
+        .trackScreen("card_detail")
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
@@ -129,6 +130,7 @@ struct CardDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 circleButton(dog.isFavorite ? "Unfavourite" : "Favourite", dog.isFavorite ? "heart.fill" : "heart", tint: DoggoColor.heartPink) {
                     withAnimation(.snappy) { dog.isFavorite.toggle() }
+                    EventTracker.track("favorite_toggled", ["dog_id": .id(dog.id), "favorite": .bool(dog.isFavorite)])
                 }
             }
         }
@@ -156,7 +158,10 @@ struct CardDetailView: View {
             TextField("Name", text: $renameText)
             Button("Save") {
                 let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { dog.name = trimmed }
+                if !trimmed.isEmpty {
+                    dog.name = trimmed
+                    EventTracker.track("dog_renamed", ["dog_id": .id(dog.id), "where": "card_detail"])
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -164,7 +169,10 @@ struct CardDetailView: View {
             TextField("Breed", text: $editBreedText)
             Button("Save") {
                 let trimmed = editBreedText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { dog.setUserEditedBreed(trimmed) }
+                if !trimmed.isEmpty {
+                    dog.setUserEditedBreed(trimmed)
+                    EventTracker.track("breed_edited", ["dog_id": .id(dog.id), "breed": .string(trimmed), "where": "card_detail"])
+                }
             }
             Button("Cancel", role: .cancel) {}
         }

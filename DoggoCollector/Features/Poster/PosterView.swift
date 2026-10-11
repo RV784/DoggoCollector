@@ -169,7 +169,10 @@ struct PosterView: View {
         }
     }
 
+    @ViewBuilder
     private func badgeCircle(size: CGFloat, valueSize: CGFloat) -> some View {
+        // No value (e.g. Adopt with an unknown age) → no empty circle.
+        if !c.badgeValue.trimmingCharacters(in: .whitespaces).isEmpty {
         VStack(spacing: -1) {
             Text(c.badgeValue)
                 .font(PosterFont.baloo(valueSize))
@@ -181,6 +184,7 @@ struct PosterView: View {
         }
         .frame(width: size, height: size)
         .background(p.badgeBg, in: Circle())
+        }
     }
 
     private var topRightPaws: some View {

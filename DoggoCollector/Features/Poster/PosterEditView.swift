@@ -28,6 +28,8 @@ struct PosterEditView: View {
     /// The Duo tool column's open crown drum, if any.
     @State private var drumTool: PosterDrumTool?
 
+    @State private var askForDescription = false
+
     enum EditSheet: Int, Identifiable { case details, colour, layout, addLine, hero; var id: Int { rawValue } }
 
     private var model: PosterRenderModel { images.model(for: poster) }
@@ -50,6 +52,23 @@ struct PosterEditView: View {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.82).delay(0.05)) {
                 showChrome = true
             }
+        }
+        .alert("Add what to look for?", isPresented: $askForDescription) {
+            Button("Add description") { sheet = .details }
+            Button("Share anyway", role: .cancel) { onShare() }
+        } message: {
+            Text("Coat colour, markings, a collar — a description is what helps people spot \(poster.content.name.isEmpty ? "them" : poster.content.name).")
+        }
+    }
+
+    /// The app no longer guesses what a dog looks like, so a Missing poster's
+    /// LOOK FOR line starts blank. Ask once before it goes out empty.
+    private func requestShare() {
+        let lookFor = poster.content.blockBottomText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if poster.purpose == .missing && lookFor.isEmpty {
+            askForDescription = true
+        } else {
+            onShare()
         }
     }
 
@@ -109,13 +128,13 @@ struct PosterEditView: View {
         case .column, .phone:
             PosterToolColumn(
                 poster: poster, images: images, photos: photos, activeTool: $drumTool,
-                appeared: showChrome, onShare: onShare,
+                appeared: showChrome, onShare: requestShare,
                 onDetails: { sheet = .details }, onAddLine: { sheet = .addLine },
                 onPickHero: onPickHero)
         case .split, .tabletop:
             PosterStudioPanel(
                 poster: poster, images: images, photos: photos, dogName: dogName,
-                appeared: showChrome, onShare: onShare,
+                appeared: showChrome, onShare: requestShare,
                 onDetails: { sheet = .details }, onAddLine: { sheet = .addLine },
                 onPickHero: onPickHero)
         }
@@ -157,7 +176,7 @@ struct PosterEditView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
 
-                Button(action: onShare) {
+                Button(action: requestShare) {
                     Text("Share to status")
                         .font(PosterFont.baloo(18)).foregroundStyle(Color(hex: 0x2B2013))
                         .frame(maxWidth: .infinity).frame(height: 54)

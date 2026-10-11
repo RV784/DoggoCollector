@@ -113,6 +113,7 @@ struct TodaysCareView: View {
         .toast(message: $toastMessage)
         .navigationTitle("Today's Care")
         .navigationBarTitleDisplayMode(.inline)
+        .trackScreen("todays_care")
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

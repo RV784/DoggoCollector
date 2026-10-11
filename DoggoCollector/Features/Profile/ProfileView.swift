@@ -55,6 +55,7 @@ struct ProfileView: View {
         //
         // No .glassCircleChrome() on toolbar content: the native bar supplies
         // its own glass circle per item (decision #14's overlapping-circles bug).
+        .trackScreen("profile")
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

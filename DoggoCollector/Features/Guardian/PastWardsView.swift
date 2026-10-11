@@ -46,6 +46,7 @@ struct PastWardsView: View {
             .padding(DoggoSpacing.lg)
             .doggoReadableWidth()
         }
+        .trackScreen("past_wards")
         .navigationBarBackButtonHidden(true)
         .toolbar {
             // No .glassCircleChrome() — the native bar already supplies its

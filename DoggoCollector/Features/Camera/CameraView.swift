@@ -245,6 +245,7 @@ struct CameraView: View {
             if viewModel.cameraService.isLivePhotoCaptureSupported {
                 Button {
                     withAnimation(.snappy) { livePhotoEnabled.toggle() }
+                    EventTracker.track("setting_changed", ["setting": "live_photos", "value": .bool(livePhotoEnabled)])
                 } label: {
                     Image(systemName: livePhotoEnabled ? "livephoto" : "livephoto.slash")
                         .contentTransition(.symbolEffect(.replace))
@@ -284,6 +285,7 @@ struct CameraView: View {
         return Button {
             guard !viewModel.isCapturing else { return }
             viewModel.cameraService.setZoomFactor(anchor, animated: true)
+            EventTracker.track("camera_zoom_chip", ["factor": .double(Double(anchor))])
         } label: {
             if selected {
                 label.foregroundStyle(DoggoColor.ink).background(.white, in: Circle())
@@ -355,7 +357,10 @@ struct CameraView: View {
                 // next to the shutter so both quick actions are within thumb
                 // reach of the capture button.
                 HStack(spacing: 68 + DoggoSpacing.lg * 2) {
-                    roundIconButton("speaker.wave.2.fill", action: viewModel.replayWhistle)
+                    roundIconButton("speaker.wave.2.fill") {
+                        EventTracker.track("whistle_played", [:])
+                        viewModel.replayWhistle()
+                    }
 
                     // Flip only when there's a front camera to flip to (never
                     // on Simulator) — a lot of people want a selfie with the
@@ -364,6 +369,7 @@ struct CameraView: View {
                     if viewModel.cameraService.isCameraFlipSupported {
                         roundIconButton("arrow.triangle.2.circlepath.camera.fill") {
                             viewModel.cameraService.flipCamera()
+                            EventTracker.track("camera_flipped", [:])
                         }
                         .disabled(viewModel.isCapturing)
                     } else {
@@ -400,14 +406,20 @@ struct CameraView: View {
     private func handleShutter() {
         if let galleryDog {
             Task {
-                await viewModel.capturePhotoForGallery(
+                let photo = await viewModel.capturePhotoForGallery(
                     dog: galleryDog, in: modelContext, liveMovie: livePhotoEnabled
                 )
+                if photo != nil {
+                    EventTracker.track("photos_added", ["dog_id": .id(galleryDog.id), "count": 1,
+                                                        "source": "gallery_camera", "live": .bool(livePhotoEnabled),
+                                                        "is_ward": .bool(galleryDog.isWard)])
+                }
                 onAddedToGallery()
             }
             return
         }
         // Burst: flash now, capture queued — never waits on the last shot.
+        EventTracker.track("shot_taken", ["live": .bool(livePhotoEnabled)])
         viewModel.captureShot(liveMovie: livePhotoEnabled)
         // On for one frame, then fade — both in one update would cancel out.
         flash = true

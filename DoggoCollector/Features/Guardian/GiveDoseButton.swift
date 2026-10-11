@@ -46,6 +46,8 @@ struct GiveDoseButton: View {
         if dog.isActiveWard {
             MedicationReminder.reanchor(schedule, dogName: dog.name)
         }
+        EventTracker.track("dose_given", ["dog_id": .id(dog.id), "schedule_id": .id(schedule.id),
+                                          "drug": .string(schedule.drugName)])
         onLogged()
     }
 }

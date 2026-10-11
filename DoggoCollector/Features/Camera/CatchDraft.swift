@@ -36,6 +36,8 @@ final class CatchDraft: Identifiable {
     var breedLabel: String
     private(set) var breedUserEdited = false
     private let traits: [String]
+    /// The generated name, to tell whether the user renamed the dog.
+    private let suggestedName: String
 
     init(shots: [CameraViewModel.CapturedShot], breed: BreedResult?, location: CoarseLocation?) {
         self.shots = shots
@@ -43,6 +45,7 @@ final class CatchDraft: Identifiable {
         self.location = location
         let generated = CatchNameGenerator.generate()
         name = generated.name
+        suggestedName = generated.name
         breedLabel = breed?.displayName ?? generated.breedLabel
         traits = generated.traits
     }
@@ -95,6 +98,17 @@ final class CatchDraft: Identifiable {
 
         if location == nil { Self.patchLocation(of: dog) }
         finishInBackground(photos, coverID: cover.id, dog: dog, modelContext: modelContext)
+        EventTracker.track("dog_caught", [
+            "dog_id": .id(dog.id),
+            "photos": .int(photos.count),
+            "live_photos": .int(photos.filter { $0.0.movie != nil }.count),
+            "breed": .string(dog.breedLabel),
+            "breed_confidence": .optional(dog.breedConfidence),
+            "breed_user_edited": .bool(breedUserEdited),
+            "name_edited": .bool(name != suggestedName),
+            "locality": .string(coarse.label),
+            "serial": .int(dog.serialNumber),
+        ])
         return dog
     }
 
@@ -107,6 +121,8 @@ final class CatchDraft: Identifiable {
         let photos = insertPhotos(into: dog, startingAt: start, coverID: nil, in: modelContext)
         try? modelContext.save()
         finishInBackground(photos, coverID: nil, dog: dog, modelContext: modelContext)
+        EventTracker.track("photos_added", ["dog_id": .id(dog.id), "count": .int(photos.count),
+                                            "source": "catch_burst", "is_ward": .bool(dog.isWard)])
     }
 
     /// Throws the burst away: nothing was saved, so just clean up any Live

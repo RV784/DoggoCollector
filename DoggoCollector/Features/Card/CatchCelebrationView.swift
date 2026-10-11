@@ -113,6 +113,7 @@ struct CatchCelebrationView: View {
         // (and the shrink back into the pill) reads as one shape. Only the
         // background bleeds; the content stays inside the safe area — which
         // on iPhone Duo keeps it clear of the system's vertical bar.
+        .trackScreen("gotcha")
         .background {
             LivingBackground(cycling: palettes)
                 .clipShape(RoundedRectangle(cornerRadius: displayMetrics.displayCornerRadius ?? 0, style: .continuous))

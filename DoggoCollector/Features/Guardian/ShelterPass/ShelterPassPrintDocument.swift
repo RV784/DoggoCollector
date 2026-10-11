@@ -239,7 +239,7 @@ struct ShelterPassPrintDocument: View {
                         .rotationEffect(.degrees(-2.5))
                     (Text("Self-issued by guardian ").foregroundColor(DoggoColor.printInk)
                      + Text(model.handle).bold()
-                     + Text(" through ") + Text("DoggoCollector").bold()
+                     + Text(" through ") + Text("Wag Club").bold()
                      + Text(" \u{00B7} \(model.issuedDisplay) \u{00B7} \(model.serialDisplay). This is a caretaker's own record of the care they have given. It is ")
                      + Text("not").bold()
                      + Text(" a government or veterinary document."))

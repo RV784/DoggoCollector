@@ -307,6 +307,7 @@ struct DogGalleryView: View {
             if isSplit && careMode { setCareMode(false) }
         }
         .toast(message: $toastMessage)
+        .trackScreen("dog_gallery")
         .navigationBarBackButtonHidden(true)
         // A REAL toolbar, so the system places these in iPhone Duo's vertical
         // bar instead of us floating them beside it. The bar's background is
@@ -359,7 +360,10 @@ struct DogGalleryView: View {
             TextField("Name", text: $renameText)
             Button("Save") {
                 let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { dog.name = trimmed }
+                if !trimmed.isEmpty {
+                    dog.name = trimmed
+                    EventTracker.track("dog_renamed", ["dog_id": .id(dog.id), "where": "gallery"])
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -367,7 +371,10 @@ struct DogGalleryView: View {
             TextField("Breed", text: $editBreedText)
             Button("Save") {
                 let trimmed = editBreedText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { dog.setUserEditedBreed(trimmed) }
+                if !trimmed.isEmpty {
+                    dog.setUserEditedBreed(trimmed)
+                    EventTracker.track("breed_edited", ["dog_id": .id(dog.id), "breed": .string(trimmed), "where": "gallery"])
+                }
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -869,6 +876,7 @@ struct DogGalleryView: View {
     // MARK: - Actions
 
     private func openCamera() {
+        EventTracker.track("camera_opened", ["source": "gallery", "dog_id": .id(dog.id)])
         withAnimation(DoggoMotion.cameraOpen) { surface = .camera }
         // The panel grows, then — once the growth is visually complete — the
         // feed fades up on top of it, so camera setup never costs a mid-morph frame.
@@ -882,6 +890,7 @@ struct DogGalleryView: View {
     /// likely needs a Missing poster; a dog you've merely logged, a Found one.
     /// The purpose is changeable on the pre-flight screen either way.
     private func openPoster() {
+        EventTracker.track("poster_studio_opened", ["dog_id": .id(dog.id), "is_ward": .bool(dog.isWard)])
         posterPurpose = dog.isWard ? .missing : .found
         showPosterStudio = true
     }
@@ -894,6 +903,7 @@ struct DogGalleryView: View {
     private func setCareMode(_ on: Bool) {
         // Under Reduce Motion the tiles don't fly — the two states just
         // crossfade (standing rule for every animated element here).
+        if on != careMode { EventTracker.track(on ? "dossier_opened" : "dossier_closed", ["dog_id": .id(dog.id)]) }
         withAnimation(reduceMotion ? .easeInOut(duration: 0.25) : careAnimation) {
             careMode = on
         }
@@ -902,6 +912,7 @@ struct DogGalleryView: View {
     private func archiveWard(as status: WardStatus) {
         dog.wardStatus = status
         MedicationReminder.cancelAll(for: dog)
+        EventTracker.track("ward_status_changed", ["dog_id": .id(dog.id), "status": .string(dog.wardStatusRaw)])
         toastMessage = status.archiveToast
         if careMode { setCareMode(false) }
     }
@@ -932,6 +943,8 @@ struct DogGalleryView: View {
         photosPickerItems = []
         guard added > 0 else { return }
         try? modelContext.save()
+        EventTracker.track("photos_added", ["dog_id": .id(dog.id), "count": .int(added),
+                                            "source": "photo_library", "is_ward": .bool(dog.isWard)])
         toastMessage = "\(added) photo\(added == 1 ? "" : "s") added \u{2713}"
     }
 }

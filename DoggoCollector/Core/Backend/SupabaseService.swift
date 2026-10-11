@@ -19,6 +19,11 @@ enum SupabaseService {
             options: SupabaseClientOptions(
                 auth: .init(
                     redirectToURL: SupabaseConfig.redirectURL,
+                    // No background hourly refresh: every refresh is a logged
+                    // request, and the free plan's log budget is tight
+                    // (decision #51). An expired token is refreshed on demand,
+                    // right before the next request that needs it.
+                    autoRefreshToken: false,
                     // Emit the keychain session straight away at launch, so a
                     // signed-in user never sees the sign-in screen flash.
                     emitLocalSessionAsInitialSession: true

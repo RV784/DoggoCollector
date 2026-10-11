@@ -54,6 +54,7 @@ struct AddMedicationSheet: View {
             }
         }
         .background { LivingBackground() }
+        .trackScreen("add_medication")
         .presentationDetents([.height(640)])
         .presentationDragIndicator(.visible)
         .onAppear(perform: populateIfEditing)
@@ -271,6 +272,10 @@ struct AddMedicationSheet: View {
         }
         try? modelContext.save()
         savedSchedule = schedule
+        EventTracker.track(wasEditing ? "medication_edited" : "medication_added", [
+            "dog_id": .id(dog.id), "schedule_id": .id(schedule.id), "drug": .string(trimmedName),
+            "every_hours": .int(frequencyHours), "ongoing": .bool(isOngoing),
+        ])
 
         Task {
             let status = await MedicationReminder.authorizationStatus()

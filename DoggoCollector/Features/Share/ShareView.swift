@@ -78,6 +78,7 @@ struct ShareView: View {
         }
         .padding(.top, DoggoSpacing.lg)
         .background(shareBackground.ignoresSafeArea())
+        .trackScreen("share_card")
         .doggoImmersiveSurface()
         .task(id: selectedColorway) {
             renderedImage = renderCard()
@@ -161,7 +162,7 @@ struct ShareView: View {
                 Image(systemName: "pawprint.circle.fill")
                     .font(.system(size: 28))
                     .foregroundStyle(DoggoColor.marigold)
-                Text("DoggoCollector — Catch Real Dogs")
+                Text("Wag Club — Every Dog Counts")
                     .font(DoggoTextStyle.caption)
                     .foregroundStyle(DoggoColor.ink)
             }
@@ -222,6 +223,7 @@ struct ShareView: View {
     }
 
     private func shareToInstagramStory() {
+        EventTracker.track("share_to_story", ["dog_id": .id(dog.id), "colorway": .string("\(selectedColorway)")])
         guard let url = URL(string: "instagram-stories://share"), let imageData = renderedImage?.pngData() else {
             isActivitySheetPresented = true
             return
@@ -237,6 +239,7 @@ struct ShareView: View {
 
     private func savePhoto() {
         guard let renderedImage else { return }
+        EventTracker.track("share_card_saved", ["dog_id": .id(dog.id)])
         UIImageWriteToSavedPhotosAlbum(renderedImage, nil, nil, nil)
         didSavePhoto = true
         Task {

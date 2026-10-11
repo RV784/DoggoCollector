@@ -98,6 +98,14 @@ struct PosterCeremonyView: View {
                     .placed(in: stage.controlsRect)
             }
 
+            // A phone has no side panel: one line of what Scout's spotting,
+            // over the dark stage while the photos orbit.
+            if stage.mode == .phone, !readings.isEmpty {
+                PosterPhoneReading(readings: readings, readCount: readCount)
+                    .opacity(listIn && !building ? 1 : 0)
+                    .position(x: stage.screen.width / 2, y: stage.skipCenter.y - 64)
+            }
+
             // The card is at its final position from the first frame, and
             // never moves when the ceremony hands off.
             PosterCard(stage: stage, accent: a, groundOpacity: bgGround ? 1 : 0) {
@@ -341,6 +349,38 @@ struct PosterCeremonyView: View {
     private var popSpring: Animation { .spring(response: 0.38, dampingFraction: 0.68) }
 
     struct FlashFrame { var scale: CGFloat; var opacity: Double }
+}
+
+/// The phone's one-line version of the reading list: the latest thing Scout
+/// spotted, replacing the last as each one ticks.
+private struct PosterPhoneReading: View {
+    let readings: [String]
+    let readCount: Int
+
+    private var current: String {
+        readCount == 0 ? "Reading the photos" : readings[min(readCount, readings.count) - 1]
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: readCount == 0 ? "circle.dotted" : "checkmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(DoggoColor.marigold)
+                .contentTransition(.symbolEffect(.replace))
+            Text("SCOUT SPOTTED")
+                .font(PosterFont.nunito(10, weight: .extraBold)).tracking(1.4)
+                .foregroundStyle(Color(hex: 0x8E7D64))
+            Text(current)
+                .font(PosterFont.baloo(16, weight: .bold))
+                .foregroundStyle(Color(hex: 0xFFF6E7))
+                .lineLimit(1)
+                .contentTransition(.interpolate)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 9)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(.white.opacity(0.18), lineWidth: 1))
+        .fixedSize()
+    }
 }
 
 /// The split and tabletop poses' side panel during the ceremony: Scout reading

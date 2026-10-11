@@ -57,32 +57,35 @@ nonisolated struct PosterContent: Codable, Equatable {
 
     enum BottomStyle: String, Codable { case textChip, checkPill, none }
 
-    /// Builds sensible per-purpose defaults from the dog + dummy traits.
+    /// Builds per-purpose defaults from the dog + what the app knows. Anything
+    /// the app doesn't know (time seen, description, age, temperament) starts
+    /// blank rather than invented — every field is editable.
     static func make(purpose: PosterPurpose, dog: CaughtDog, traits: PosterTraitSet, username: String) -> PosterContent {
         var c = PosterContent()
         let place = cleanPlace(dog.locationLabel)
         let dayMonth = df("d MMM").string(from: .now)
         let monthAbbr = df("MMM").string(from: .now).uppercased()
         let dayNum = df("d").string(from: .now)
+        let pronoun = dog.sex == "Female" ? "HER" : (dog.sex == "Male" ? "HIM" : "THEM")
 
         switch purpose {
         case .missing:
             c.name = dog.name
             c.kickerText = "Missing dog"
-            c.subLine = "HELP US GET HIM HOME"
+            c.subLine = "HELP US GET \(pronoun) HOME"
             c.badgeValue = "1"; c.badgeUnit = "DAY"
-            c.blockLeftLabel = "LAST SEEN"; c.blockLeftBig = dayMonth; c.blockLeftSmall = "around 9 in the morning"
+            c.blockLeftLabel = "LAST SEEN"; c.blockLeftBig = dayMonth; c.blockLeftSmall = ""
             c.blockRightLabel = "RIGHT AROUND"; c.blockRightValue = place
             c.blockBottomLabel = "LOOK FOR"; c.blockBottomText = traits.descriptorLine
             c.blockBottomChip = traits.collarLabel; c.blockBottomStyle = .textChip
-            c.contactLabel = "SEEN HIM?\nCALL ANYTIME"
+            c.contactLabel = "SEEN \(pronoun)?\nCALL ANYTIME"
             c.contactCaption = username.isEmpty ? "reach out anytime" : "\(username), and they mean anytime"
 
         case .found:
             c.kickerText = "Found safe"
             c.headlineQuestion = "Is this your dog?"
             c.badgeValue = dayNum; c.badgeUnit = monthAbbr
-            c.blockLeftLabel = "FOUND ON"; c.blockLeftBig = dayMonth; c.blockLeftSmall = "in the evening"
+            c.blockLeftLabel = "FOUND ON"; c.blockLeftBig = dayMonth; c.blockLeftSmall = ""
             c.blockRightLabel = "RIGHT AROUND"; c.blockRightValue = place
             c.blockBottomText = "They\u{2019}re safe with me right now"; c.blockBottomStyle = .checkPill
             c.contactLabel = "IS THIS\nYOURS?"
@@ -97,8 +100,8 @@ nonisolated struct PosterContent: Codable, Equatable {
             c.blockLeftLabel = "NEEDS"; c.blockLeftBig = "A home, and a floor to nap on"
             c.blockRightLabel = "LOOKING IN"; c.blockRightValue = place.isEmpty ? "your city" : firstWord(place)
             c.blockRightSmall = "or nearby, we drive"; c.blockBigOnRight = true
-            c.blockBottomLabel = "ALREADY"; c.blockBottomText = "Good with kids, dogs, floors"
-            c.blockBottomChip = "all clear"; c.blockBottomStyle = .textChip
+            c.blockBottomLabel = "ALREADY"; c.blockBottomText = adoptHealthLine(dog)
+            c.blockBottomChip = ""; c.blockBottomStyle = .textChip
             c.contactLabel = "TO ADOPT\n\(dog.name.uppercased())"
             c.contactCaption = username.isEmpty ? "a home visit comes first" : "\(username), a home visit comes first"
         }
@@ -122,17 +125,28 @@ nonisolated struct PosterContent: Codable, Equatable {
         s.split(separator: ",").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? s
     }
 
+    /// Health facts the app holds, for Adopt's "ALREADY" line. Empty if none.
+    private static func adoptHealthLine(_ dog: CaughtDog) -> String {
+        var items: [String] = []
+        if dog.sterilization == .done {
+            items.append(dog.sex == "Female" ? "Spayed" : (dog.sex == "Male" ? "Neutered" : "Sterilized"))
+        }
+        if (dog.careEntries ?? []).contains(where: { $0.type == .vaccinated }) { items.append("vaccinated") }
+        return items.joined(separator: ", ").capitalizedFirst
+    }
+
+    /// Empty when the age is unknown — the badge then hides.
     private static func ageBadge(_ traits: PosterTraitSet) -> (String, String) {
-        let m = traits.ageMonths
+        guard let m = traits.ageMonths else { return ("", "") }
         if m < 24 { return ("\(m)", "MONTHS") }
         let years = m / 12
         return ("\(years)", years == 1 ? "YEAR" : "YEARS")
     }
 
     private static func akaFor(_ traits: PosterTraitSet) -> String {
-        let m = traits.ageMonths
+        guard let m = traits.ageMonths else { return "a very good dog, looking for a sofa" }
         if m < 24 { return "\(m) months old, entirely made of tail" }
-        return "\(traits.ageBracket.lowercased()), and impossibly good" }
+        return "\(m / 12) years of being impossibly good" }
 }
 
 /// Everything `PosterView` needs to draw one poster — a pure snapshot.

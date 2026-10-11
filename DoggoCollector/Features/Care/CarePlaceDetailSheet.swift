@@ -36,11 +36,13 @@ struct CarePlaceDetailSheet: View {
             HStack(spacing: DoggoSpacing.lg) {
                 if let websiteURL = place.websiteURL {
                     TextLinkButton(title: "Visit website") {
+                        EventTracker.track("care_place_action", ["action": "website", "name": .string(place.name)])
                         UIApplication.shared.open(websiteURL)
                     }
                 }
                 if let googleURL = place.googleMapsURL {
                     TextLinkButton(title: "Open in Google Maps") {
+                        EventTracker.track("care_place_action", ["action": "google_maps", "name": .string(place.name)])
                         UIApplication.shared.open(googleURL)
                     }
                 }
@@ -67,10 +69,12 @@ struct CarePlaceDetailSheet: View {
     private func call(_ phoneNumber: String) {
         let digits = phoneNumber.filter { $0.isNumber }
         guard let url = URL(string: "tel://\(digits)") else { return }
+        EventTracker.track("care_place_action", ["action": "call", "name": .string(place.name)])
         UIApplication.shared.open(url)
     }
 
     private func openInMaps() {
+        EventTracker.track("care_place_action", ["action": "apple_maps", "name": .string(place.name)])
         let location = CLLocation(latitude: place.coordinate.latitude, longitude: place.coordinate.longitude)
         let mapItem = MKMapItem(location: location, address: nil)
         mapItem.name = place.name

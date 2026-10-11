@@ -70,6 +70,7 @@ struct OnboardingView: View {
             .padding(.bottom, DoggoSpacing.xl)
             .doggoReadableWidth(460)
         }
+        .trackScreen("onboarding_username")
         .onAppear {
             // Prefill from the sign-in provider's first name, if it gave one.
             if username.isEmpty, let suggested = authProvider.suggestedUsername {

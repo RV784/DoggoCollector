@@ -45,6 +45,11 @@ final class DogPhoto {
     @Attribute(.externalStorage) var livePhotoMovieData: Data? = nil
     @Attribute(.externalStorage) var livePhotoMovieTileData: Data? = nil
 
+    /// What Vision read off this photo for the Poster Maker (coat colours,
+    /// markings, ears, tail, collar, breed) — a JSON `PhotoAppearance`,
+    /// computed once and reused by every later poster. Nil = not read yet.
+    var appearanceData: Data? = nil
+
     var dog: CaughtDog? = nil
 
     init(

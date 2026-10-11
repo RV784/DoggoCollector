@@ -16,6 +16,6 @@ import Foundation
 
 enum ShareLinkBuilder {
     static func caption(for dog: CaughtDog) -> String {
-        "I caught \(dog.name) with DoggoCollector! \u{1F43E}"
+        "I caught \(dog.name) on Wag Club! \u{1F43E}"
     }
 }

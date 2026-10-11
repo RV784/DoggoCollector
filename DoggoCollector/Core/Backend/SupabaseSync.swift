@@ -2,10 +2,15 @@
 //  SupabaseSync.swift
 //  DoggoCollector
 //
-//  One-way backup of the signed-in user's pack to Supabase: every record
-//  EXCEPT dog pictures and Live Photo movies (those stay on-device, in the
-//  user's iCloud via CloudKit, and in their Photos library). Medical-record
-//  attachments do upload, to the private `medical-records` bucket.
+//  One-way, LEAN backup of the signed-in user's pack to Supabase: dogs, care
+//  logs, medications and medical records (+ their files, to the private
+//  `medical-records` bucket), and the profile row. Never dog pictures, photo
+//  details, posters or Live Photo movies — those stay on-device, in the
+//  user's iCloud via CloudKit, and in their Photos library.
+//
+//  Lean because the free plan has to carry ~50k monthly users for a year
+//  (decision #51): 500 MB of database for everyone who ever signs up, and
+//  ~1 GB/month of request logs. So every byte and every request counts.
 //
 //  Local-first, same as the rest of the app: SwiftData stays the source of
 //  truth and this never blocks the UI. A sync walks the store, encodes each
@@ -14,8 +19,20 @@
 //  deleted remotely. Hashes are kept per account, so signing in with a
 //  different account uploads everything fresh for that account.
 //
-//  Triggers: any ModelContext save (debounced), app foreground/background,
-//  and signing in. Every trigger is cheap when nothing changed.
+//  Triggers: app launch/foreground/background — but at most once a WEEK —
+//  plus signing in and a manual retry, which always run. A sync with nothing
+//  changed makes zero requests. Trade-off, accepted (decision #53): an edit
+//  can wait up to 7 days for its server copy (CloudKit still has it within
+//  seconds for iCloud users).
+//
+//  Medical-record FILES upload only when the device has no iCloud account —
+//  for iCloud users they're already in iCloud via CloudKit. The record rows
+//  themselves always upload (they're tiny).
+//
+//  The server clears the backup of any account unused for 6 months
+//  (purge_inactive_backups in supabase/schema.sql). A device whose last sync
+//  is older than ~5 months therefore forgets its upload hashes and sends
+//  everything again, so a returning user's backup is rebuilt in full.
 //
 //  Deliberately NOT here yet: restoring FROM Supabase onto a new device.
 //  CloudKit already restores the pack for anyone with iCloud space; pulling
@@ -24,10 +41,13 @@
 //  path for iCloud-less users is the follow-up this makes possible.
 //
 
+import CloudKit
+import CoreLocation
 import CryptoKit
 import Foundation
 import SwiftData
 import Supabase
+import UserNotifications
 
 @MainActor
 @Observable
@@ -40,74 +60,66 @@ final class SupabaseSync {
 
     private var container: ModelContainer?
     private weak var auth: AccountAuthProvider?
-    private var pending: Task<Void, Never>?
-    private var saveObserver: NSObjectProtocol?
-    private var needsAnotherPass = false
+    private weak var entitlements: GuardianEntitlementStore?
+    private static let minimumInterval: TimeInterval = 7 * 24 * 3600
+    private static let profileInterval: TimeInterval = 7 * 24 * 3600
+    /// Comfortably inside the server's 6-month purge, so a cleared backup is
+    /// always noticed.
+    private static let fullResendAfter: TimeInterval = 150 * 24 * 3600
 
     private init() {}
 
-    /// Wires up the save observer. Safe to call more than once.
-    func start(container: ModelContainer, auth: AccountAuthProvider) {
+    func start(container: ModelContainer, auth: AccountAuthProvider, entitlements: GuardianEntitlementStore) {
         self.container = container
         self.auth = auth
-        guard saveObserver == nil else { return }
-        saveObserver = NotificationCenter.default.addObserver(
-            forName: ModelContext.didSave, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.schedule() }
-        }
+        self.entitlements = entitlements
     }
 
-    /// Debounced: a burst of saves (a catch writes the dog, then its photo,
-    /// then the location and movie patches) becomes one upload.
-    func schedule(after delay: Duration = .seconds(2)) {
-        pending?.cancel()
-        pending = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.syncNow()
-        }
+    /// The automatic trigger (launch, foreground, background): runs only if
+    /// the last successful sync is more than 12 hours old.
+    func syncIfDue() async {
+        guard let userID = auth?.userID else { return }
+        let last = UserDefaults.standard.object(forKey: lastSyncKey(for: userID)) as? Date ?? .distantPast
+        guard Date().timeIntervalSince(last) > Self.minimumInterval else { return }
+        await syncNow()
     }
 
+    /// Always runs — sign-in, the Settings "Backup" row, before deleting.
     func syncNow() async {
         guard let client = SupabaseService.client,
               let context = container?.mainContext,
-              let userID = auth?.userID else { return }
-        if isSyncing {
-            needsAnotherPass = true
-            return
-        }
+              let userID = auth?.userID,
+              !isSyncing else { return }
         isSyncing = true
-        defer {
-            isSyncing = false
-            if needsAnotherPass {
-                needsAnotherPass = false
-                schedule(after: .milliseconds(300))
-            }
-        }
+        defer { isSyncing = false }
 
         var hashes = loadHashes(for: userID)
+        if let last = UserDefaults.standard.object(forKey: lastSyncKey(for: userID)) as? Date,
+           Date().timeIntervalSince(last) > Self.fullResendAfter {
+            hashes = [:]   // the server may have cleared this backup — rebuild it
+        }
+        let uploadFiles = await !Self.hasICloudAccount()
         do {
-            let snapshot = try Snapshot(context: context, userID: userID)
+            let snapshot = try Snapshot(context: context, userID: userID, uploadFiles: uploadFiles)
+            try await pushProfile(snapshot: snapshot, client: client, userID: userID, hashes: &hashes)
             // Parents before children: foreign keys need the dog row first.
             try await push(snapshot.dogs, table: "dogs", client: client, hashes: &hashes)
-            try await push(snapshot.photos, table: "dog_photos", client: client, hashes: &hashes)
             try await push(snapshot.careEntries, table: "care_entries", client: client, hashes: &hashes)
             try await push(snapshot.schedules, table: "medication_schedules", client: client, hashes: &hashes)
             try await push(snapshot.records, table: "medical_records", client: client, hashes: &hashes)
             try await pushAttachments(snapshot.attachments, client: client, userID: userID, hashes: &hashes)
-            try await push(snapshot.posters, table: "posters", client: client, hashes: &hashes)
 
             // Children before parents for deletes (cascade covers most of it,
             // but an orphaned child — its dog still alive — needs its own).
             let liveKeys = snapshot.allKeys
-            for table in ["posters", "medical_attachments", "medical_records",
-                          "medication_schedules", "care_entries", "dog_photos", "dogs"] {
+            for table in ["medical_attachments", "medical_records",
+                          "medication_schedules", "care_entries", "dogs"] {
                 try await deleteMissing(table: table, liveKeys: liveKeys, client: client,
                                         userID: userID, hashes: &hashes)
             }
             lastSyncedAt = .now
             lastError = nil
+            UserDefaults.standard.set(Date.now, forKey: lastSyncKey(for: userID))
         } catch {
             lastError = error.localizedDescription
         }
@@ -117,9 +129,8 @@ final class SupabaseSync {
     /// Account deletion: removes everything this user ever uploaded.
     func deleteAllRemoteData() async {
         guard let client = SupabaseService.client, let userID = auth?.userID else { return }
-        // Dogs cascade to every child table server-side.
-        _ = try? await client.from("dogs").delete().eq("user_id", value: userID).execute()
-        _ = try? await client.from("profiles").delete().eq("id", value: userID).execute()
+        // Storage files first (they can't be deleted from SQL), then the
+        // account itself, which cascades to every table.
         let folder = userID.uuidString.lowercased()
         if let files = try? await client.storage.from(SupabaseConfig.medicalBucket).list(path: folder) {
             let paths = files.map { "\(folder)/\($0.name)" }
@@ -128,6 +139,97 @@ final class SupabaseSync {
             }
         }
         UserDefaults.standard.removeObject(forKey: hashesKey(for: userID))
+        UserDefaults.standard.removeObject(forKey: lastSyncKey(for: userID))
+        // See delete_my_account() in supabase/schema.sql.
+        _ = try? await client.rpc("delete_my_account").execute()
+        EventTracker.shared.reset()
+    }
+
+    // MARK: - Profile
+
+    /// Who the user is, on what device, with which settings. Re-sent when
+    /// anything changes, else weekly so `last_seen_at` stays roughly fresh.
+    private func pushProfile(snapshot: Snapshot, client: SupabaseClient, userID: UUID,
+                             hashes: inout [String: String]) async throws {
+        let defaults = UserDefaults.standard
+        let locationManager = CLLocationManager()
+        let permission = locationManager.authorizationStatus
+        let coordinate = Self.coarse(permission.isAuthorized ? locationManager.location?.coordinate : nil)
+        let notifications: String = switch await MedicationReminder.authorizationStatus() {
+        case .authorized: "authorized"
+        case .denied: "denied"
+        case .provisional: "provisional"
+        case .ephemeral: "ephemeral"
+        case .notDetermined: "not_determined"
+        @unknown default: "unknown"
+        }
+        let row = ProfileDetailsRow(
+            id: userID,
+            username: auth?.currentUsername,
+            email: auth?.email,
+            authProvider: auth?.providerName,
+            appVersion: DeviceInfo.appVersion,
+            appBuild: DeviceInfo.appBuild,
+            osVersion: DeviceInfo.osVersion,
+            deviceModel: DeviceInfo.model,
+            locale: Locale.current.identifier,
+            timezone: TimeZone.current.identifier,
+            lastLatitude: coordinate?.latitude,
+            lastLongitude: coordinate?.longitude,
+            locationPermission: permission.label,
+            notifications: notifications,
+            neighborhoodShare: defaults.bool(forKey: NeighborhoodPublisher.consentKey),
+            saveToPhotos: PhotoLibrarySaver.isEnabled,
+            livePhotos: defaults.object(forKey: "livePhotoCaptureEnabled") as? Bool ?? true,
+            guardianUnlocked: entitlements?.isUnlocked ?? false,
+            dogCount: snapshot.dogs.count,
+            wardCount: snapshot.dogs.filter(\.isWard).count,
+            photoCount: (try? container?.mainContext.fetchCount(FetchDescriptor<DogPhoto>())) ?? 0,
+            lastSeenAt: .now
+        )
+        let hashKey = "profiles/self"
+        let stampKey = "supabase.sync.profileStamp.\(userID.uuidString)"
+        let lastPush = defaults.object(forKey: stampKey) as? Date ?? .distantPast
+        guard hashes[hashKey] != row.contentHash || Date().timeIntervalSince(lastPush) > Self.profileInterval else { return }
+        try await client.from("profiles").upsert(row, returning: .minimal).execute()
+        hashes[hashKey] = row.contentHash
+        defaults.set(Date.now, forKey: stampKey)
+    }
+
+    /// ~100m, the same coarsening the app applies to every stored location.
+    private static func coarse(_ coordinate: CLLocationCoordinate2D?) -> CLLocationCoordinate2D? {
+        guard let c = coordinate, CLLocationCoordinate2DIsValid(c), !(c.latitude == 0 && c.longitude == 0) else { return nil }
+        return CLLocationCoordinate2D(latitude: (c.latitude * 1000).rounded() / 1000,
+                                      longitude: (c.longitude * 1000).rounded() / 1000)
+    }
+
+    // MARK: - Analytics user properties
+
+    /// Cheap (counts only, no network) — run on every foreground so Firebase
+    /// can slice events by these. Never names, emails or locations.
+    func refreshAnalyticsUserProperties() {
+        guard let context = container?.mainContext else { return }
+        let dogs = (try? context.fetchCount(FetchDescriptor<CaughtDog>())) ?? 0
+        let wards = (try? context.fetchCount(FetchDescriptor<CaughtDog>(predicate: #Predicate { $0.isWard }))) ?? 0
+        EventTracker.shared.setUserProperties([
+            "auth_provider": auth?.providerName,
+            "guardian_unlocked": (entitlements?.isUnlocked ?? false) ? "yes" : "no",
+            "dog_count_bucket": Self.bucket(dogs),
+            "ward_count_bucket": Self.bucket(wards),
+            "location_permission": CLLocationManager().authorizationStatus.label,
+        ])
+    }
+
+    /// Buckets keep the property's set of values small and readable.
+    private static func bucket(_ n: Int) -> String {
+        switch n {
+        case 0: "0"
+        case 1...2: "1-2"
+        case 3...5: "3-5"
+        case 6...10: "6-10"
+        case 11...25: "11-25"
+        default: "26+"
+        }
     }
 
     // MARK: - Push
@@ -143,22 +245,34 @@ final class SupabaseSync {
     }
 
     /// The file goes up before its row, so a row never points at a missing
-    /// file. Files are immutable once attached, so a re-upload only happens
-    /// for a brand-new attachment (its row hash was never recorded).
+    /// file. Files are immutable once attached; `file/<id>` in the hashes
+    /// marks one already in Storage. When the device gains an iCloud account
+    /// the row's path is cleared and the server copy of the file removed.
     private func pushAttachments(_ rows: [AttachmentRow], client: SupabaseClient, userID: UUID,
                                  hashes: inout [String: String]) async throws {
         let table = "medical_attachments"
+        let bucket = client.storage.from(SupabaseConfig.medicalBucket)
         for row in rows where hashes[key(table, row.id)] != row.contentHash {
-            if hashes[key(table, row.id)] == nil, let data = row.fileData {
-                try await client.storage.from(SupabaseConfig.medicalBucket).upload(
-                    row.storagePath,
-                    data: data,
-                    options: FileOptions(contentType: row.isPDF ? "application/pdf" : "image/jpeg", upsert: true)
-                )
+            let fileKey = key("file", row.id)
+            if let path = row.storagePath, hashes[fileKey] == nil, let data = row.fileData {
+                try await bucket.upload(path, data: data,
+                                        options: FileOptions(contentType: row.isPDF ? "application/pdf" : "image/jpeg", upsert: true))
+                hashes[fileKey] = path
+            } else if row.storagePath == nil, let uploaded = hashes[fileKey] {
+                _ = try? await bucket.remove(paths: [uploaded])
+                hashes.removeValue(forKey: fileKey)
             }
             try await client.from(table).upsert(row, returning: .minimal).execute()
             hashes[key(table, row.id)] = row.contentHash
         }
+    }
+
+    /// Signed in to iCloud ⇒ CloudKit already holds the medical files.
+    /// (Whether that iCloud is FULL can't be detected, so a full account
+    /// counts as having iCloud.) Unknown ⇒ upload, the safe side.
+    private static func hasICloudAccount() async -> Bool {
+        let status = try? await CKContainer(identifier: "iCloud.com.DoggoCollector").accountStatus()
+        return status == .available
     }
 
     private func deleteMissing(table: String, liveKeys: Set<String>, client: SupabaseClient,
@@ -177,16 +291,25 @@ final class SupabaseSync {
                 _ = try? await client.storage.from(SupabaseConfig.medicalBucket).remove(paths: paths)
             }
         }
-        for key in gone { hashes.removeValue(forKey: key) }
+        for key in gone {
+            hashes.removeValue(forKey: key)
+            if table == "medical_attachments" {
+                hashes.removeValue(forKey: "file/" + key.dropFirst(prefix.count))
+            }
+        }
     }
 
     // MARK: - Hash bookkeeping
 
     private func key(_ table: String, _ id: UUID) -> String { "\(table)/\(id.uuidString.lowercased())" }
     private func hashesKey(for userID: UUID) -> String { "supabase.sync.hashes.\(userID.uuidString)" }
+    private func lastSyncKey(for userID: UUID) -> String { "supabase.sync.last.\(userID.uuidString)" }
 
     private func loadHashes(for userID: UUID) -> [String: String] {
-        UserDefaults.standard.dictionary(forKey: hashesKey(for: userID)) as? [String: String] ?? [:]
+        let stored = UserDefaults.standard.dictionary(forKey: hashesKey(for: userID)) as? [String: String] ?? [:]
+        // Tables no longer backed up (decision #51) — their rows are gone
+        // server-side, so forget them rather than try to delete them.
+        return stored.filter { !$0.key.hasPrefix("dog_photos/") && !$0.key.hasPrefix("posters/") }
     }
 
     private func saveHashes(_ hashes: [String: String], for userID: UUID) {
@@ -198,25 +321,19 @@ final class SupabaseSync {
 
 private struct Snapshot {
     var dogs: [DogRow] = []
-    var photos: [PhotoRow] = []
     var careEntries: [CareEntryRow] = []
     var schedules: [ScheduleRow] = []
     var records: [RecordRow] = []
     var attachments: [AttachmentRow] = []
-    var posters: [PosterRow] = []
 
     @MainActor
-    init(context: ModelContext, userID: UUID) throws {
+    init(context: ModelContext, userID: UUID, uploadFiles: Bool) throws {
         let dogModels = try context.fetch(FetchDescriptor<CaughtDog>())
         let dogIDs = Set(dogModels.map(\.id))
         dogs = dogModels.map { DogRow($0, userID: userID) }
 
         // Children are only uploaded while their dog exists locally — an
         // orphan (dog deleted, child not yet cascaded) would fail its FK.
-        photos = try context.fetch(FetchDescriptor<DogPhoto>()).compactMap { photo in
-            guard let dogID = photo.dog?.id, dogIDs.contains(dogID) else { return nil }
-            return PhotoRow(photo, dogID: dogID, userID: userID)
-        }
         careEntries = try context.fetch(FetchDescriptor<CareEntry>()).compactMap { entry in
             guard let dogID = entry.dog?.id, dogIDs.contains(dogID) else { return nil }
             return CareEntryRow(entry, dogID: dogID, userID: userID)
@@ -233,11 +350,7 @@ private struct Snapshot {
         let recordIDs = Set(records.map(\.id))
         attachments = try context.fetch(FetchDescriptor<MedicalAttachment>()).compactMap { attachment in
             guard let recordID = attachment.record?.id, recordIDs.contains(recordID) else { return nil }
-            return AttachmentRow(attachment, recordID: recordID, userID: userID)
-        }
-        posters = try context.fetch(FetchDescriptor<Poster>()).compactMap { poster in
-            guard let dogID = poster.dog?.id, dogIDs.contains(dogID) else { return nil }
-            return PosterRow(poster, dogID: dogID, userID: userID)
+            return AttachmentRow(attachment, recordID: recordID, userID: userID, uploadFile: uploadFiles)
         }
     }
 
@@ -245,9 +358,9 @@ private struct Snapshot {
         func keys<R: SyncRow>(_ table: String, _ rows: [R]) -> [String] {
             rows.map { "\(table)/\($0.id.uuidString.lowercased())" }
         }
-        return Set(keys("dogs", dogs) + keys("dog_photos", photos) + keys("care_entries", careEntries)
+        return Set(keys("dogs", dogs) + keys("care_entries", careEntries)
                    + keys("medication_schedules", schedules) + keys("medical_records", records)
-                   + keys("medical_attachments", attachments) + keys("posters", posters))
+                   + keys("medical_attachments", attachments))
     }
 }
 
@@ -263,6 +376,7 @@ nonisolated private extension SyncRow {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
+        encoder.userInfo[.forContentHash] = true
         let data = (try? encoder.encode(self)) ?? Data()
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -388,43 +502,6 @@ nonisolated private struct DogRow: SyncRow {
     }
 }
 
-nonisolated private struct PhotoRow: SyncRow {
-    let id: UUID
-    let userID: UUID
-    let dogID: UUID
-    let dateTaken: Date
-    let caption: String?
-    let isCover: Bool
-    let sortIndex: Int
-    let hasLivePhoto: Bool
-
-    @MainActor
-    init(_ photo: DogPhoto, dogID: UUID, userID: UUID) {
-        id = photo.id
-        self.userID = userID
-        self.dogID = dogID
-        dateTaken = photo.dateTaken
-        caption = photo.caption
-        isCover = photo.isCover
-        sortIndex = photo.sortIndex
-        hasLivePhoto = photo.livePhotoMovieData != nil
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, caption
-        case userID = "user_id", dogID = "dog_id", dateTaken = "date_taken"
-        case isCover = "is_cover", sortIndex = "sort_index", hasLivePhoto = "has_live_photo"
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id); try c.encode(userID, forKey: .userID)
-        try c.encode(dogID, forKey: .dogID); try c.encode(dateTaken, forKey: .dateTaken)
-        try c.encode(caption, forKey: .caption); try c.encode(isCover, forKey: .isCover)
-        try c.encode(sortIndex, forKey: .sortIndex); try c.encode(hasLivePhoto, forKey: .hasLivePhoto)
-    }
-}
-
 nonisolated private struct CareEntryRow: SyncRow {
     let id: UUID
     let userID: UUID
@@ -541,20 +618,23 @@ nonisolated private struct AttachmentRow: SyncRow {
     let filename: String
     let isPDF: Bool
     let sortIndex: Int
-    let storagePath: String
+    /// nil when the file stays in iCloud only (see `hasICloudAccount`).
+    let storagePath: String?
     /// Carried for the upload only — never encoded into the row.
     let fileData: Data?
 
     @MainActor
-    init(_ attachment: MedicalAttachment, recordID: UUID, userID: UUID) {
+    init(_ attachment: MedicalAttachment, recordID: UUID, userID: UUID, uploadFile: Bool) {
         id = attachment.id
         self.userID = userID
         self.recordID = recordID
         filename = attachment.filename
         isPDF = attachment.isPDF
         sortIndex = attachment.sortIndex
-        storagePath = "\(userID.uuidString.lowercased())/\(attachment.id.uuidString.lowercased()).\(attachment.isPDF ? "pdf" : "jpg")"
-        fileData = attachment.data.isEmpty ? nil : attachment.data
+        storagePath = uploadFile
+            ? "\(userID.uuidString.lowercased())/\(attachment.id.uuidString.lowercased()).\(attachment.isPDF ? "pdf" : "jpg")"
+            : nil
+        fileData = uploadFile && !attachment.data.isEmpty ? attachment.data : nil
     }
 
     enum CodingKeys: String, CodingKey {
@@ -572,54 +652,89 @@ nonisolated private struct AttachmentRow: SyncRow {
     }
 }
 
-nonisolated private struct PosterRow: SyncRow {
+nonisolated private struct ProfileDetailsRow: SyncRow {
     let id: UUID
-    let userID: UUID
-    let dogID: UUID
-    let createdAt: Date
-    let purpose: String
-    let accentIndex: Int
-    let layout: String
-    let heroPhotoID: UUID?
-    let numberVisible: Bool
-    let chips: AnyJSON?
-    let content: AnyJSON?
-
-    @MainActor
-    init(_ poster: Poster, dogID: UUID, userID: UUID) {
-        id = poster.id
-        self.userID = userID
-        self.dogID = dogID
-        createdAt = poster.createdAt
-        purpose = poster.purposeRaw
-        accentIndex = poster.accentIndex
-        layout = poster.layoutRaw
-        heroPhotoID = poster.heroPhotoID
-        numberVisible = poster.numberVisible
-        // Stored locally as encoded JSON blobs; uploaded as real jsonb.
-        chips = poster.chipsData.flatMap { try? JSONDecoder().decode(AnyJSON.self, from: $0) }
-        content = poster.contentData.flatMap { try? JSONDecoder().decode(AnyJSON.self, from: $0) }
-    }
+    let username: String?
+    let email: String?
+    let authProvider: String?
+    let appVersion: String
+    let appBuild: String
+    let osVersion: String
+    let deviceModel: String
+    let locale: String
+    let timezone: String
+    let lastLatitude: Double?
+    let lastLongitude: Double?
+    let locationPermission: String
+    let notifications: String
+    let neighborhoodShare: Bool
+    let saveToPhotos: Bool
+    let livePhotos: Bool
+    let guardianUnlocked: Bool
+    let dogCount: Int
+    let wardCount: Int
+    let photoCount: Int
+    /// Excluded from the content hash (see `encode(to:)`).
+    let lastSeenAt: Date
 
     enum CodingKeys: String, CodingKey {
-        case id, purpose, layout, chips, content
-        case userID = "user_id", dogID = "dog_id", createdAt = "created_at"
-        case accentIndex = "accent_index", heroPhotoID = "hero_photo_id", numberVisible = "number_visible"
+        case id, username, email, locale, timezone, notifications
+        case authProvider = "auth_provider", appVersion = "app_version", appBuild = "app_build"
+        case osVersion = "os_version", deviceModel = "device_model"
+        case lastLatitude = "last_latitude", lastLongitude = "last_longitude"
+        case locationPermission = "location_permission", neighborhoodShare = "neighborhood_share"
+        case saveToPhotos = "save_to_photos", livePhotos = "live_photos"
+        case guardianUnlocked = "guardian_unlocked", dogCount = "dog_count"
+        case wardCount = "ward_count", photoCount = "photo_count", lastSeenAt = "last_seen_at"
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id); try c.encode(userID, forKey: .userID)
-        try c.encode(dogID, forKey: .dogID); try c.encode(createdAt, forKey: .createdAt)
-        try c.encode(purpose, forKey: .purpose); try c.encode(accentIndex, forKey: .accentIndex)
-        try c.encode(layout, forKey: .layout); try c.encode(heroPhotoID, forKey: .heroPhotoID)
-        try c.encode(numberVisible, forKey: .numberVisible)
-        try c.encode(chips, forKey: .chips); try c.encode(content, forKey: .content)
+        try c.encode(id, forKey: .id)
+        // Only when known: never blank out a username chosen on another device.
+        try c.encodeIfPresent(username, forKey: .username)
+        try c.encode(email, forKey: .email); try c.encode(authProvider, forKey: .authProvider)
+        try c.encode(appVersion, forKey: .appVersion); try c.encode(appBuild, forKey: .appBuild)
+        try c.encode(osVersion, forKey: .osVersion); try c.encode(deviceModel, forKey: .deviceModel)
+        try c.encode(locale, forKey: .locale); try c.encode(timezone, forKey: .timezone)
+        // Keep the last known spot when location is unavailable this time.
+        try c.encodeIfPresent(lastLatitude, forKey: .lastLatitude)
+        try c.encodeIfPresent(lastLongitude, forKey: .lastLongitude)
+        try c.encode(locationPermission, forKey: .locationPermission)
+        try c.encode(notifications, forKey: .notifications)
+        try c.encode(neighborhoodShare, forKey: .neighborhoodShare)
+        try c.encode(saveToPhotos, forKey: .saveToPhotos); try c.encode(livePhotos, forKey: .livePhotos)
+        try c.encode(guardianUnlocked, forKey: .guardianUnlocked)
+        try c.encode(dogCount, forKey: .dogCount); try c.encode(wardCount, forKey: .wardCount)
+        try c.encode(photoCount, forKey: .photoCount)
+        // Left out of the content hash, or every sync would look like a change.
+        if encoder.userInfo[.forContentHash] as? Bool != true {
+            try c.encode(lastSeenAt, forKey: .lastSeenAt)
+        }
     }
+}
+
+nonisolated private extension CodingUserInfoKey {
+    static let forContentHash = CodingUserInfoKey(rawValue: "forContentHash")!
 }
 
 private extension Array {
     func chunked(into size: Int) -> [[Element]] {
         stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
+    }
+}
+
+extension CLAuthorizationStatus {
+    var isAuthorized: Bool { self == .authorizedWhenInUse || self == .authorizedAlways }
+
+    var label: String {
+        switch self {
+        case .authorizedAlways: "always"
+        case .authorizedWhenInUse: "when_in_use"
+        case .denied: "denied"
+        case .restricted: "restricted"
+        case .notDetermined: "not_determined"
+        @unknown default: "unknown"
+        }
     }
 }

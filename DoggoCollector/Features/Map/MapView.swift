@@ -106,6 +106,7 @@ struct MapView: View {
         // A real toolbar (not a floating circle), so on iPhone Duo the back
         // button joins the system's vertical bar with everything else. The
         // bar's background is hidden so the map still reads edge to edge.
+        .trackScreen("map")
         .navigationBarBackButtonHidden(true)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -126,6 +127,7 @@ struct MapView: View {
             youLocation = await locationProvider.currentLocation()?.coordinate
         }
         .task(id: mapMode) {
+            EventTracker.track("map_mode_viewed", ["mode": .string("\(mapMode)")])
             guard mapMode == .neighborhood else { return }
             await loadCommunityStats()
         }
@@ -261,6 +263,7 @@ struct MapView: View {
             }
             HStack(spacing: DoggoSpacing.md) {
                 PillButton(title: "Show my pack") {
+                    EventTracker.track("neighborhood_consent", ["accepted": true])
                     hasSeenConsentAsk = true
                     shareConsent = true
                     Task {
@@ -273,6 +276,7 @@ struct MapView: View {
                     }
                 }
                 TextLinkButton(title: "Not now") {
+                    EventTracker.track("neighborhood_consent", ["accepted": false])
                     hasSeenConsentAsk = true
                 }
             }

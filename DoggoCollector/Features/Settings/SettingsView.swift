@@ -27,6 +27,7 @@ struct SettingsView: View {
         settingsList
             .scrollContentBackground(.hidden)
             .background { LivingBackground() }
+            .trackScreen("settings")
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(true)
@@ -43,7 +44,10 @@ struct SettingsView: View {
             }
             .alert("Edit username", isPresented: $showEditUsername) {
                 TextField("Username", text: $editedUsername)
-                Button("Save") { try? authProvider.updateUsername(editedUsername) }
+                Button("Save") {
+                    try? authProvider.updateUsername(editedUsername)
+                    EventTracker.track("username_changed", [:])
+                }
                 Button("Cancel", role: .cancel) {}
             }
             .alert("Delete account?", isPresented: $showDeleteConfirmation) {
@@ -162,6 +166,7 @@ struct SettingsView: View {
     /// instead of faking a local off-state — same pattern as CareView's
     /// location row.
     private func handleNotificationToggle(_ newValue: Bool) {
+        EventTracker.track("setting_changed", ["setting": "notifications", "value": .bool(newValue)])
         if newValue && notificationStatus == .notDetermined {
             Task {
                 _ = await MedicationReminder.requestAuthorization()
@@ -179,6 +184,7 @@ struct SettingsView: View {
     /// real delete, not a soft hide). Either way this counts as having
     /// answered the map's one-time consent ask.
     private func handleNeighborhoodToggle(_ newValue: Bool) {
+        EventTracker.track("setting_changed", ["setting": "neighborhood_share", "value": .bool(newValue)])
         neighborhoodShare = newValue
         hasSeenNeighborhoodConsent = true
         let allCatches = (try? modelContext.fetch(FetchDescriptor<CaughtDog>())) ?? []
@@ -246,6 +252,7 @@ struct SettingsView: View {
     }
 
     private func deleteAccount() {
+        EventTracker.track("account_deleted", [:])
         // Cancel every dog's reminders before the cascade-delete — without
         // this, stray "Time for {name}'s {drug}" notifications could still
         // fire for dogs that no longer exist until the next CollectionView

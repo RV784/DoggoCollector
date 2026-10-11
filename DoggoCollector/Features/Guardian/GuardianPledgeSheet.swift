@@ -75,6 +75,7 @@ struct GuardianPledgeSheet: View {
             footer
         }
         .background { LivingBackground() }
+        .trackScreen("guardian_pledge")
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)   // the design draws its own
         .task { await runEntrance() }
@@ -529,6 +530,9 @@ struct GuardianPledgeSheet: View {
     }
 
     private func buy() {
+        EventTracker.track("purchase_started", ["product": .string(GuardianEntitlementStore.productID),
+                                                "price": .optional(entitlements.product?.displayPrice),
+                                                "ward_count": .int(wardCount)])
         payState = .purchasing
         errorMessage = nil
         restoreMessage = nil
@@ -536,13 +540,17 @@ struct GuardianPledgeSheet: View {
             do {
                 switch try await entitlements.purchase() {
                 case .unlocked:
+                    EventTracker.track("purchase_completed", ["product": .string(GuardianEntitlementStore.productID)])
                     await runSuccess()
                 case .pending:
+                    EventTracker.track("purchase_pending", [:])
                     payState = .askPending
                 case .cancelled:
+                    EventTracker.track("purchase_cancelled", [:])
                     payState = .ready
                 }
             } catch {
+                EventTracker.track("purchase_failed", ["error": .string(error.localizedDescription)])
                 payState = .error
                 errorMessage = "The App Store didn't go through. Nothing was charged \u{2014} try again in a moment."
             }
@@ -554,6 +562,7 @@ struct GuardianPledgeSheet: View {
         restoreMessage = "Checking your Apple Account\u{2026}"
         Task {
             await entitlements.restore()
+            EventTracker.track("purchase_restore", ["found": .bool(entitlements.isUnlocked)])
             if entitlements.isUnlocked {
                 restoreMessage = nil
                 await runSuccess()
@@ -664,6 +673,8 @@ struct GuardianPledgeSheet: View {
     private func pledge() {
         dog.isWard = true
         dog.pledgedAt = .now
+        EventTracker.track("guardian_pledged", ["dog_id": .id(dog.id), "ward_number": .int(wardCount + 1),
+                                                "paid_unlock": .bool(entitlements.isUnlocked)])
         dismiss()
         onPledge()
         assignNearestClinic()

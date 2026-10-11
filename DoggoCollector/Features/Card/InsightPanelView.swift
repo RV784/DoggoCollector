@@ -33,6 +33,7 @@ struct InsightPanelView: View {
                     .transition(.opacity)
             }
         }
+        .trackScreen("scouts_sniff")
         .task(id: dog.classifiedBreedRaw) {
             // Re-keyed on the breed itself (not just once on appear) so a
             // user-corrected breed (setUserEditedBreed mutates

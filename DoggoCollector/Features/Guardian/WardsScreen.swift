@@ -24,6 +24,7 @@ struct WardsScreen: View {
                 .doggoReadableWidth()
         }
         .background { LivingBackground() }
+        .trackScreen("wards")
         .navigationBarBackButtonHidden(true)
         .navigationTitle("Guardian Wards")
         .navigationBarTitleDisplayMode(.inline)

@@ -92,6 +92,7 @@ struct WelcomeView: View {
         }
         .preferredColorScheme(.dark)
         .sensoryFeedback(.impact(flexibility: .soft), trigger: stage == .button)
+        .trackScreen("welcome")
         .task { await runIntro() }
     }
 

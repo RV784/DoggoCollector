@@ -42,6 +42,7 @@ struct LogInteractionSheet: View {
             Spacer()
         }
         .background { LivingBackground() }
+        .trackScreen("log_interaction")
         .presentationDetents([.height(350)])
         .presentationDragIndicator(.visible)
     }
@@ -82,6 +83,7 @@ struct LogInteractionSheet: View {
         let entry = CareEntry(type: type, dog: dog)
         modelContext.insert(entry)
         try? modelContext.save()
+        EventTracker.track("care_logged", ["dog_id": .id(dog.id), "type": .string(type.rawValue)])
         dismiss()
         onLogged(type)
     }
