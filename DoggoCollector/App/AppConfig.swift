@@ -14,6 +14,11 @@ enum AppConfig {
 
     /// Shows Settings' Developer section (dummy-dog seeding). The shared
     /// scheme's Run action builds Release, so this can't be `#if DEBUG` —
-    /// flip to false before shipping.
-    static let showsDeveloperTools = true
+    /// turn it on locally when needed, never in an uploaded build.
+    static let showsDeveloperTools = false
+
+    /// The app is free for now: every pledge is free and nothing is sold.
+    /// Set to false to bring back the paid unlock after six wards, which
+    /// also needs the in-app purchase created in App Store Connect.
+    static let isEverythingFree = true
 }

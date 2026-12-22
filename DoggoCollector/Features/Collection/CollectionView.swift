@@ -28,6 +28,9 @@ struct CollectionView: View {
     /// they're showing — the background steps through them (LivingBackground).
     @State private var visibleDogIDs: Set<UUID> = []
     @State private var packPalettes: [BackgroundPalette] = []
+    @State private var playbackGate = PackPlaybackGate()
+    /// The whole display, safe areas included — cards scroll under those too.
+    @State private var screenSize: CGSize = .zero
     /// The finished burst waiting to be placed on the Gotcha screen
     /// (decision #45) — nothing's saved until the user says who it is.
     @State private var catchDraft: CatchDraft?
@@ -235,9 +238,6 @@ struct CollectionView: View {
         max(actionBarWidth, collapsedButtonSize)
     }
 
-    // TEMP-PAYWALL-PREVIEW: remove with the matching .sheet below.
-    @State private var tempPaywallPreview = ProcessInfo.processInfo.arguments.contains("-previewPaywall")
-
     var body: some View {
         NavigationStack {
             // A GeometryReader, NOT an `.onGeometryChange` on the ZStack.
@@ -252,7 +252,7 @@ struct CollectionView: View {
             // what makes it a safe source of truth.
             GeometryReader { geo in
             ZStack(alignment: .bottom) {
-                LivingBackground(cycling: packPalettes)
+                LivingBackground(cycling: packPalettes, isPaused: surfaceState != .idle)
                     .task(id: packPaletteKey) {
                         // Debounced so a fling doesn't recompute per card.
                         try? await Task.sleep(for: .milliseconds(250))
@@ -278,32 +278,51 @@ struct CollectionView: View {
                                 .padding(.horizontal, DoggoSpacing.lg)
                         }
                     }
-                    .padding(.vertical, DoggoSpacing.lg)
-                    .padding(.bottom, 110)
+                    // Starts the greeting beside the Map and Care buttons, not
+                    // under them: the system begins the list below its bar,
+                    // whose left side is empty here. Where the buttons sit on
+                    // the side (iPhone Duo) there's no such row to reclaim.
+                    // Negative padding on the CONTENT; the ScrollView and its
+                    // insets are left alone (Rule 11).
+                    .padding(.top, geo.safeAreaInsets.trailing > 24
+                             ? DoggoSpacing.lg : -Self.headerRise)
+                    .padding(.bottom, DoggoSpacing.lg + 110)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.frame(in: .named("packScroll")).minY
                     } action: { newValue in
                         updateCatchCollapse(offset: newValue)
+                        playbackGate.moved(to: newValue)
                     }
+                    .blur(radius: surfaceState == .camera ? 6 : 0)
                 }
                 .coordinateSpace(.named("packScroll"))
                 // Belt-and-braces against a phantom top inset: with the nav bar
                 // hidden, the scroll content should start right under the status
                 // bar, not below a reserved (invisible) bar's height.
                 .contentMargins(.top, 0, for: .scrollContent)
-                .blur(radius: surfaceState == .camera ? 6 : 0)
-                .allowsHitTesting(surfaceState == .idle)
+                .onScrollPhaseChange { _, phase in
+                    if phase == .idle { playbackGate.settle() }
+                }
+                // Nothing here may change with `surfaceState`. If a modifier on
+                // the ScrollView itself (blur, allowsHitTesting) switches while
+                // the user is pulling the list, SwiftUI adds the top safe area
+                // to it AGAIN, and that gap above the greeting never goes away.
+                // So the blur is on the content, and the scrim below blocks
+                // touches.
 
                 // Blur alone is purely visual — without this, taps in the
                 // dimmed margin around the panel fall straight through to
                 // the (blurred but still interactive) cards underneath.
-                // This invisible scrim catches those taps and dismisses.
-                // (Celebration is a full opaque takeover, so it needs no scrim.)
-                if surfaceState == .camera {
+                // This invisible scrim catches those taps and dismisses the
+                // camera. It stays up behind the celebration too, where it only
+                // keeps touches off the list.
+                if surfaceState != .idle {
                     Color.clear
                         .contentShape(Rectangle())
                         .ignoresSafeArea()
-                        .onTapGesture(perform: closeCamera)
+                        .onTapGesture {
+                            if surfaceState == .camera { closeCamera() }
+                        }
                 }
 
                 // Stable anchor for the idle pill — wrapping the conditional
@@ -418,10 +437,12 @@ struct CollectionView: View {
             // orientation, or a fold pose (Apple's core guidance for Duo).
             .onAppear {
                 containerSize = geo.size
+                screenSize = fullSize(of: geo)
                 trailingInset = geo.safeAreaInsets.trailing
             }
             .onChange(of: geo.size) { _, newValue in
                 containerSize = newValue
+                screenSize = fullSize(of: geo)
                 trailingInset = geo.safeAreaInsets.trailing
             }
             .onFoldChange { fold = $0 }
@@ -501,15 +522,6 @@ struct CollectionView: View {
             .navigationDestination(for: TodaysCareDestination.self) { _ in TodaysCareView() }
             .navigationDestination(for: WardsDestination.self) { _ in WardsScreen() }
         }
-        // TEMP-PAYWALL-PREVIEW
-        .sheet(isPresented: $tempPaywallPreview) {
-            if let dog = catches.first {
-                GuardianPledgeSheet(
-                    dog: dog,
-                    wardCount: ProcessInfo.processInfo.arguments.contains("-paidPath") ? 6 : 0
-                ) {}
-            }
-        }
         .trackScreen("pack")
         .task {
             // Order matters: lift legacy single photos into the gallery
@@ -519,6 +531,8 @@ struct CollectionView: View {
             await PhotoStoreRepair.run(dogs: catches, context: modelContext)
             await MedicationReminder.sweep(dogs: catches)
             await publishNeighborhoodPresence()
+            // Last: it re-encodes videos, so it can take a while the first time.
+            await LiveMovieRepair.run(dogs: catches, context: modelContext)
         }
         // With CloudKit sync (decision #18), schedules can now arrive on
         // this device from another one — a sweep only at launch would miss
@@ -552,13 +566,22 @@ struct CollectionView: View {
                 Text(mechanic.greeting(username: authProvider.currentUsername ?? "friend"))
                     .font(DoggoTextStyle.eyebrow)
                     .foregroundStyle(DoggoColor.inkMuted)
+                    .lineLimit(1)
                 Text(mechanic.homeTitle)
                     .font(DoggoTextStyle.displayLarge)
                     .foregroundStyle(DoggoColor.ink)
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
+        // Clear of the Map and Care buttons it sits beside, so a long
+        // username is cut short instead of running under them.
+        .padding(.trailing, barsAreVertical ? 0 : Self.barButtonsWidth)
     }
+
+    /// How far above the bar's lower edge the greeting starts.
+    private static let headerRise: CGFloat = 50
+    /// The Map and Care capsule plus a gap.
+    private static let barButtonsWidth: CGFloat = 116
 
     // MARK: - Sections (Apple-Music-style Home)
 
@@ -618,18 +641,21 @@ struct CollectionView: View {
     /// doses chip riding in the glass footer beside the name.
     private func wardCard(_ dog: CaughtDog) -> some View {
         let dueToday = TodaysCare.dueTodayCount(for: [dog])
-        return DoggoCardView(
-            image: PhotoDecoder.image(from: dog.coverImageData, size: .card, cacheKey: dog.coverCacheKey),
-            name: dog.name,
-            breedLabel: dog.breedLabel,
-            serialNumber: dog.serialNumber,
-            isCompact: true,
-            placeholderSeed: dog.id.hashValue,
-            showsGuardianTag: true,
-            // The bigger ward cards warrant the crisper full-size movie
-            // transcode; there are only ever a few on screen.
-            slides: dog.gallerySlides(tier: .full)
-        )
+        return packCard { playbackState in
+            DoggoCardView(
+                image: PhotoDecoder.image(from: dog.coverImageData, size: .card, cacheKey: dog.coverCacheKey),
+                name: dog.name,
+                breedLabel: dog.breedLabel,
+                serialNumber: dog.serialNumber,
+                isCompact: true,
+                placeholderSeed: dog.id.hashValue,
+                showsGuardianTag: true,
+                // The bigger ward cards warrant the crisper full-size movie
+                // transcode; there are only ever a few on screen.
+                slides: dog.gallerySlides(tier: .full),
+                playbackState: playbackState
+            )
+        }
         .overlay(alignment: .topLeading) {
             StatusBadge.Compact(status: dog.sterilization)
                 // Inset to clear the rounded (radius 36) card corner.
@@ -670,24 +696,37 @@ struct CollectionView: View {
             LazyVGrid(columns: gridColumns, spacing: DoggoSpacing.md) {
                 ForEach(catches) { dog in
                     NavigationLink(value: dog) {
-                        DoggoCardView(
-                            image: PhotoDecoder.image(from: dog.coverImageData, size: .tile, cacheKey: dog.coverCacheKey),
-                            name: dog.name,
-                            breedLabel: dog.breedLabel,
-                            serialNumber: dog.serialNumber,
-                            isCompact: true,
-                            placeholderSeed: dog.id.hashValue,
-                            showsGuardianTag: dog.isActiveWard,
-                            // Every live photo in this dog's gallery, cheap
-                            // .tile transcodes, played in sequence on a loop.
-                            slides: dog.gallerySlides(tier: .tile)
-                        )
+                        packCard { playbackState in
+                            DoggoCardView(
+                                image: PhotoDecoder.image(from: dog.coverImageData, size: .tile, cacheKey: dog.coverCacheKey),
+                                name: dog.name,
+                                breedLabel: dog.breedLabel,
+                                serialNumber: dog.serialNumber,
+                                isCompact: true,
+                                placeholderSeed: dog.id.hashValue,
+                                showsGuardianTag: dog.isActiveWard,
+                                // Every live photo in this dog's gallery, cheap
+                                // .tile transcodes, played in sequence on a loop.
+                                slides: dog.gallerySlides(tier: .tile),
+                                playbackState: playbackState
+                            )
+                        }
                     }
                     .buttonStyle(.plain)
                     .onScrollVisibilityChange(threshold: 0.4) { trackVisibility(dog, $0) }
                 }
             }
         }
+    }
+
+    private func packCard<Card: View>(@ViewBuilder _ card: @escaping (GalleryPlaybackState) -> Card) -> some View {
+        PackCardSlot(gate: playbackGate, screenSize: screenSize, isCovered: surfaceState != .idle, card: card)
+    }
+
+    private func fullSize(of geo: GeometryProxy) -> CGSize {
+        let insets = geo.safeAreaInsets
+        return CGSize(width: geo.size.width + insets.leading + insets.trailing,
+                      height: geo.size.height + insets.top + insets.bottom)
     }
 
     // MARK: - Background colours from the cards on screen
@@ -939,4 +978,57 @@ struct WardsDestination: Hashable {}
     CollectionView()
         .environment(AccountAuthProvider(local: UsernameAuthProvider(modelContext: try! ModelContainer(for: UserProfile.self, CaughtDog.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true)).mainContext)))
         .modelContainer(for: [UserProfile.self, CaughtDog.self], inMemory: true)
+}
+
+/// Read by each card slot rather than by the Pack screen, so starting or
+/// ending a fling doesn't re-render the whole screen.
+@Observable
+private final class PackPlaybackGate {
+    /// The list is moving too fast to watch the cards, so they hold still.
+    private(set) var isFlinging = false
+
+    @ObservationIgnored private var last: (offset: CGFloat, time: TimeInterval)?
+
+    /// Speed comes from the list's own movement: the velocity that
+    /// `onScrollPhaseChange` offers was sometimes 0 on a hard flick.
+    func moved(to offset: CGFloat) {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let last else { self.last = (offset, now); return }
+        let elapsed = now - last.time
+        guard elapsed > 0.03 else { return }   // several frames, to smooth it
+        self.last = (offset, now)
+        guard elapsed < 0.3 else { return }    // first move after a rest
+        let speed = abs(offset - last.offset) / elapsed   // points per second
+        // Two thresholds, so hovering around one doesn't flicker.
+        if speed > 1500, !isFlinging { isFlinging = true }
+        if speed < 600, isFlinging { isFlinging = false }
+    }
+
+    func settle() {
+        last = nil
+        if isFlinging { isFlinging = false }
+    }
+}
+
+/// Tells one Pack card whether to play. It watches its own frame against the
+/// display because `onScrollVisibilityChange` only sees the nearest scroll
+/// view: a ward stays "visible" in its carousel after the whole carousel has
+/// scrolled away.
+private struct PackCardSlot<Card: View>: View {
+    let gate: PackPlaybackGate
+    let screenSize: CGSize
+    let isCovered: Bool
+    @ViewBuilder let card: (GalleryPlaybackState) -> Card
+
+    @State private var isOnScreen = false
+
+    var body: some View {
+        card(!isOnScreen ? .offscreen : isCovered || gate.isFlinging ? .paused : .playing)
+            .onGeometryChange(for: Bool.self) { [screenSize] proxy in
+                let frame = proxy.frame(in: .global)
+                let seen = frame.intersection(CGRect(origin: .zero, size: screenSize))
+                // A sliver isn't worth a video decoder.
+                return !seen.isNull && seen.width * seen.height > frame.width * frame.height * 0.1
+            } action: { isOnScreen = $0 }
+    }
 }

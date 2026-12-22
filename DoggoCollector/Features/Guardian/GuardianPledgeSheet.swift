@@ -126,13 +126,15 @@ struct GuardianPledgeSheet: View {
                     expander
                         .padding(.top, 12)
 
-                    Text("Catching and collecting dogs stays free forever. This unlocks caring for them.")
-                        .font(DoggoFont.body(11.5))
-                        .foregroundStyle(DoggoColor.paywallFaint)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(2)
-                        .padding(.top, 12)
-                        .padding(.horizontal, 4)
+                    if !AppConfig.isEverythingFree {
+                        Text("Catching and collecting dogs stays free forever. This unlocks caring for them.")
+                            .font(DoggoFont.body(11.5))
+                            .foregroundStyle(DoggoColor.paywallFaint)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(2)
+                            .padding(.top, 12)
+                            .padding(.horizontal, 4)
+                    }
                 }
             }
             .padding(.horizontal, 20)

@@ -210,9 +210,9 @@ struct DogGalleryView: View {
         // Same fix, same reason, as CollectionView.
         GeometryReader { geo in
         ZStack(alignment: .bottom) {
-            LivingBackground(cycling: photoPalettes)
+            LivingBackground(cycling: photoPalettes, isPaused: surface == .camera)
                 // Takes its colours from the photos currently on screen, one
-                // photo after another every ~1.5s (DogPalette), re-derived as
+                // photo after another (DogPalette), re-derived as
                 // the user scrolls — briefly debounced so a fling doesn't
                 // recompute for every tile.
                 .task(id: paletteKey) {
@@ -241,8 +241,10 @@ struct DogGalleryView: View {
                 // in it. The bars below stay inside the safe area, which is
                 // what keeps the controls reachable.
                 .ignoresSafeArea()
-                .blur(radius: surface == .camera ? 6 : 0)
-                .allowsHitTesting(surface == .gallery)
+                // No blur or allowsHitTesting here: a modifier that switches on
+                // a ScrollView while it's being pulled makes SwiftUI add the
+                // top safe area to it again, for good (same as CollectionView).
+                // The blur is on the content; the scrim below blocks touches.
 
             // Blur is purely visual — without this scrim, taps in the dimmed
             // margin fall through to the content underneath (the same bug
@@ -400,6 +402,7 @@ struct DogGalleryView: View {
                         .padding(.horizontal, screenInset)
                         .padding(.vertical, DoggoSpacing.lg)
                         .padding(.bottom, 120)
+                        .blur(radius: surface == .camera ? 6 : 0)
                 }
                 .scrollIndicators(.hidden)
                 .frame(width: leftPaneWidth)
@@ -425,6 +428,7 @@ struct DogGalleryView: View {
                     .padding(.top, galleryPanelInset)
                     .padding(.trailing, galleryPanelInset)
                     .padding(.bottom, 120)
+                    .blur(radius: surface == .camera ? 6 : 0)
                 }
                 .scrollIndicators(.hidden)
                 // The photos run on under the vertical bar to the screen's
@@ -472,6 +476,7 @@ struct DogGalleryView: View {
                     }
                 }
                 .padding(.bottom, 120)
+                .blur(radius: surface == .camera ? 6 : 0)
             }
             .scrollIndicators(.hidden)
         }
@@ -539,7 +544,8 @@ struct DogGalleryView: View {
                         // A computed width here disagreed with the column's
                         // real width and shifted the whole hero sideways.
                         width: isSplitLayout ? galleryPaneWidth : nil,
-                        height: heroHeight)
+                        height: heroHeight,
+                        playbackState: !heroVisible ? .offscreen : surface == .camera ? .paused : .playing)
             // Full-width mode draws edge to edge but measures as the container
             // width, so it can't shift the rest of the screen. In split mode
             // the pane already has an explicit width, so no bleed.

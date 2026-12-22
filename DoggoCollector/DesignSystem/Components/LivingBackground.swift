@@ -5,9 +5,9 @@
 //  The app's background: large soft colour blobs drifting freely around the
 //  whole screen over a light base — a "lava lamp" — optionally taking its
 //  colours from the photos on screen (see DogPalette) and cycling through
-//  them every ~1.5s.
+//  them every few seconds.
 //
-//  How it's drawn: a TimelineView (30 fps cap) drives a SwiftUI Canvas that
+//  How it's drawn: a TimelineView (15 fps cap) drives a SwiftUI Canvas that
 //  fills one light base and then 5 radial-gradient blobs. Each blob follows
 //  its own path made of two sines per axis at unrelated frequencies, so it
 //  wanders the whole screen without visibly repeating. Radial gradients are
@@ -19,7 +19,11 @@
 //  across the screen. CAGradientLayer can't do free-moving soft shapes, and a
 //  Metal shader is overkill for this.
 //
-//  Paused while off screen, while the app is inactive, and in Low Power Mode.
+//  Why only 15 fps: every redraw makes all the Liquid Glass above it re-blur,
+//  which costs far more than these fills. Blobs this soft and slow don't need
+//  more. Same reason the colours change every few seconds, not constantly.
+//
+//  Paused while off screen, while covered (`isPaused`), while the app is inactive, and in Low Power Mode.
 //  Reduce Motion: blobs hold still; colour changes still fade (a fade isn't motion).
 //
 
@@ -81,15 +85,18 @@ struct LivingBackground: View {
     /// One palette = a fixed look. Several = the background steps through
     /// them every `interval` seconds (the photos on screen, one after another).
     var palettes: [BackgroundPalette]
-    var interval: Double = 1.5
+    var interval: Double = 4.5
+    /// Set while something covers this background (the camera, Gotcha).
+    var isPaused = false
 
     init(palette: BackgroundPalette = .sunny) {
         palettes = [palette]
     }
 
-    init(cycling palettes: [BackgroundPalette], interval: Double = 1.5) {
+    init(cycling palettes: [BackgroundPalette], interval: Double = 4.5, isPaused: Bool = false) {
         self.palettes = palettes.isEmpty ? [.sunny] : palettes
         self.interval = interval
+        self.isPaused = isPaused
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -100,13 +107,20 @@ struct LivingBackground: View {
     @State private var target: BackgroundPalette?
     @State private var changedAt = Date.distantPast
     @State private var isOnScreen = false
-    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
-    private static let crossfade: Double = 1.2
+    private static let crossfade: Double = 1.5
+
+    private var animating: Bool {
+        isOnScreen && !isPaused && scenePhase == .active && !PowerMode.shared.isLow
+    }
+
+    private struct StepKey: Equatable {
+        let palettes: [BackgroundPalette]
+        let animating: Bool
+    }
 
     var body: some View {
-        let animating = isOnScreen && scenePhase == .active && !lowPower
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animating)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 15, paused: !animating)) { context in
             let date = context.date
             let palette = displayed(at: date)
             let t = reduceMotion ? 0 : date.timeIntervalSinceReferenceDate
@@ -117,18 +131,16 @@ struct LivingBackground: View {
         .accessibilityHidden(true)
         .onAppear { isOnScreen = true }
         .onDisappear { isOnScreen = false }
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
-        // Steps through the palettes; restarts whenever the set changes.
-        .task(id: palettes) {
-            var index = 0
-            fade(to: palettes[0])
-            guard palettes.count > 1 else { return }
+        // Steps through the palettes; restarts whenever the set changes, or
+        // when animation stops or resumes (then it carries on from the colour
+        // it was showing).
+        .task(id: StepKey(palettes: palettes, animating: animating)) {
+            var index = target.flatMap { palettes.firstIndex(of: $0) } ?? 0
+            fade(to: palettes[index])
+            guard animating, palettes.count > 1 else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled else { return }
-                guard isOnScreen, scenePhase == .active else { continue }
                 index = (index + 1) % palettes.count
                 fade(to: palettes[index])
             }
@@ -138,7 +150,9 @@ struct LivingBackground: View {
     private func fade(to palette: BackgroundPalette) {
         guard palette != target else { return }
         let now = Date.now
-        from = target == nil ? nil : displayed(at: now)   // first appearance: no fade
+        // No fade on first appearance, nor while paused — a stopped timeline
+        // would freeze it partway.
+        from = target == nil || !animating ? nil : displayed(at: now)
         target = palette
         changedAt = now
     }

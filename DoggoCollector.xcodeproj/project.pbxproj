@@ -7,9 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		6B5B0A0130100001006ECA42 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 6B5B0A0230100001006ECA42 /* GoogleSignIn */; };
 		AB5B0A0130100001006ECA42 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = AB5B0A0230100001006ECA42 /* Supabase */; };
 		FB5B0A0130100001006ECA42 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = FB5B0A0230100001006ECA42 /* FirebaseAnalytics */; };
-		6B5B0A0130100001006ECA42 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 6B5B0A0230100001006ECA42 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -410,7 +410,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DoggoCollector/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "MyDoggos";
+				INFOPLIST_KEY_CFBundleDisplayName = MyDoggos;
 				INFOPLIST_KEY_NSCameraUsageDescription = "MyDoggos uses your camera to photograph the dogs you meet.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MyDoggos uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MyDoggos saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
@@ -447,7 +447,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DoggoCollector/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "MyDoggos";
+				INFOPLIST_KEY_CFBundleDisplayName = MyDoggos;
 				INFOPLIST_KEY_NSCameraUsageDescription = "MyDoggos uses your camera to photograph the dogs you meet.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MyDoggos uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MyDoggos saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
@@ -594,6 +594,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.0.0;
+			};
+		};
 		AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/supabase/supabase-swift.git";
@@ -610,17 +618,14 @@
 				minimumVersion = 12.19.2;
 			};
 		};
-		6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 10.0.0;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		6B5B0A0230100001006ECA42 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
+		};
 		AB5B0A0230100001006ECA42 /* Supabase */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */;
@@ -630,11 +635,6 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAnalytics;
-		};
-		6B5B0A0230100001006ECA42 /* GoogleSignIn */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
-			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

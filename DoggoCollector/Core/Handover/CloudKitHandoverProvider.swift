@@ -32,6 +32,10 @@ struct CloudKitHandoverProvider: HandoverProviding {
     private let liveMovieFieldKey = "liveMovie"
     private let liveMovieTileFieldKey = "liveMovieTile"
     private let payloadFieldKey = "payload"
+    /// Every medical file, in the package's own order. One fixed list field:
+    /// Production CloudKit rejects field names that aren't in the deployed
+    /// schema, so a field per attachment id can't work there.
+    private let attachmentsFieldKey = "attachments"
 
     private var container: CKContainer {
         CKContainer(identifier: containerIdentifier)
@@ -87,13 +91,18 @@ struct CloudKitHandoverProvider: HandoverProviding {
             record[liveMovieTileFieldKey] = CKAsset(fileURL: url)
         }
 
-        for medicalRecord in dog.medicalRecords ?? [] {
-            for attachment in medicalRecord.sortedAttachments {
-                let key = HandoverPackage.assetFieldKey(for: attachment.id)
-                let url = try Self.writeTempFile(data: attachment.data, extension: attachment.isPDF ? "pdf" : "jpg")
-                tempFiles.append(url)
-                record[key] = CKAsset(fileURL: url)
-            }
+        let attachments = (dog.medicalRecords ?? []).flatMap(\.sortedAttachments)
+        let attachmentsByID = Dictionary(attachments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var attachmentAssets: [CKAsset] = []
+        for snapshot in package.medicalRecords.flatMap(\.attachments) {
+            // The receiver matches files by position, so a gap can't be skipped.
+            guard let attachment = attachmentsByID[snapshot.id] else { throw HandoverError.invalidPackage }
+            let url = try Self.writeTempFile(data: attachment.data, extension: attachment.isPDF ? "pdf" : "jpg")
+            tempFiles.append(url)
+            attachmentAssets.append(CKAsset(fileURL: url))
+        }
+        if !attachmentAssets.isEmpty {
+            record[attachmentsFieldKey] = attachmentAssets
         }
 
         let share = CKShare(rootRecord: record)
@@ -145,13 +154,10 @@ struct CloudKitHandoverProvider: HandoverProviding {
         let movieTileData = (record[liveMovieTileFieldKey] as? CKAsset)?.fileURL.flatMap { try? Data(contentsOf: $0) }
 
         var attachmentData: [String: Data] = [:]
-        for medicalRecord in package.medicalRecords {
-            for attachment in medicalRecord.attachments {
-                if let asset = record[attachment.assetFieldKey] as? CKAsset,
-                   let url = asset.fileURL,
-                   let data = try? Data(contentsOf: url) {
-                    attachmentData[attachment.assetFieldKey] = data
-                }
+        let attachmentAssets = record[attachmentsFieldKey] as? [CKAsset] ?? []
+        for (attachment, asset) in zip(package.medicalRecords.flatMap(\.attachments), attachmentAssets) {
+            if let url = asset.fileURL, let data = try? Data(contentsOf: url) {
+                attachmentData[attachment.assetFieldKey] = data
             }
         }
 

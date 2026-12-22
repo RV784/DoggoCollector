@@ -26,6 +26,9 @@
 //  talks to the real App Store instead, where the product won't exist
 //  until it's created in App Store Connect with this exact product ID.
 //
+//  While `AppConfig.isEverythingFree` is on, every pledge is free and the
+//  product is never requested.
+//
 
 import Foundation
 import StoreKit
@@ -107,7 +110,7 @@ final class GuardianEntitlementStore {
     /// `currentWardCount` should be the caller's own-pledge count (excluding
     /// `receivedViaHandover` dogs) — see `CardDetailView`'s `wardCount`.
     func canPledge(currentWardCount: Int) -> Bool {
-        isUnlocked || currentWardCount < Self.freeWardAllowance
+        AppConfig.isEverythingFree || isUnlocked || currentWardCount < Self.freeWardAllowance
     }
 
     func freeSlotsRemaining(currentWardCount: Int) -> Int {
@@ -115,7 +118,7 @@ final class GuardianEntitlementStore {
     }
 
     func loadProductIfNeeded() async {
-        guard product == nil else { return }
+        guard !AppConfig.isEverythingFree, product == nil else { return }
         product = try? await Product.products(for: [Self.productID]).first
     }
 

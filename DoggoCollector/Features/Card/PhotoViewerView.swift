@@ -48,6 +48,10 @@ struct PhotoViewerView: View {
     /// the image instead of turning the page.
     @State private var isCurrentZoomed = false
 
+    /// True from the moment the viewer starts closing (back button, pull-down
+    /// or pinch) until it's gone, or until a cancelled gesture lets go.
+    @State private var isClosing = false
+
     @State private var showShare = false
     @State private var showDeleteConfirm = false
 
@@ -72,9 +76,20 @@ struct PhotoViewerView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
+                // The closing transition shrinks this whole screen, so the black
+                // and the chrome fade out at once and only the photo flies back.
                 Color.black.ignoresSafeArea()
+                    .opacity(isClosing ? 0 : 1)
+                    // Fades out, but comes straight back if the close is
+                    // cancelled: the gallery behind is already gone by then,
+                    // so a fade back in flashes white.
+                    .animation(isClosing ? .easeOut(duration: 0.18) : nil, value: isClosing)
 
-                pager(size: geo.size)
+                // The whole display, not the safe area: pages clip to their
+                // size, which cut a zoomed photo off at the status bar.
+                pager(size: CGSize(
+                    width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
+                    height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom))
 
                 VStack(spacing: 0) {
                     topBar
@@ -85,11 +100,15 @@ struct PhotoViewerView: View {
                 // All chrome fades together when a page is zoomed or the image
                 // is tapped; when hidden it stops intercepting touches so a tap
                 // on the image can bring it back.
-                .opacity(chromeHidden ? 0 : 1)
+                .opacity(chromeHidden || isClosing ? 0 : 1)
                 .animation(.easeInOut(duration: 0.22), value: chromeHidden)
+                .animation(.easeOut(duration: 0.18), value: isClosing)
                 .allowsHitTesting(!chromeHidden)
             }
         }
+        .background(ClosingObserver(isClosing: $isClosing))
+        // Otherwise the system's own opaque background shows once the black goes.
+        .containerBackground(.clear, for: .navigation)
         .trackScreen("photo_viewer")
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -120,31 +139,37 @@ struct PhotoViewerView: View {
     // MARK: - Pager
 
     private func pager(size: CGSize) -> some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-                ForEach(photos) { photo in
-                    ZoomablePage(
-                        photo: photo,
-                        isCurrent: photo.id == currentPhotoID,
-                        size: size,
-                        chromeHidden: $chromeHidden,
-                        onZoomChange: { zoomed in
-                            guard photo.id == currentPhotoID else { return }
-                            isCurrentZoomed = zoomed
-                            chromeHidden = zoomed
-                        }
-                    )
-                    .frame(width: size.width, height: size.height)
-                    .id(photo.id)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(photos) { photo in
+                        ZoomablePage(
+                            photo: photo,
+                            isCurrent: photo.id == currentPhotoID,
+                            size: size,
+                            chromeHidden: $chromeHidden,
+                            onZoomChange: { zoomed in
+                                guard photo.id == currentPhotoID else { return }
+                                isCurrentZoomed = zoomed
+                                chromeHidden = zoomed
+                            }
+                        )
+                        .frame(width: size.width, height: size.height)
+                        .id(photo.id)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .scrollTargetLayout()
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: scrollPositionBinding)
+            .scrollDisabled(isCurrentZoomed)
+            .scrollIndicators(.hidden)
+            .ignoresSafeArea()
+            // `.scrollPosition` ignores its starting value here, so tapping any
+            // photo but the first opened on the first, with the tapped one still
+            // selected (and Delete aimed at it).
+            .onAppear { proxy.scrollTo(currentPhotoID) }
         }
-        .scrollTargetBehavior(.paging)
-        .scrollPosition(id: scrollPositionBinding)
-        .scrollDisabled(isCurrentZoomed)
-        .scrollIndicators(.hidden)
-        .ignoresSafeArea()
     }
 
     // MARK: - Live badge
@@ -315,6 +340,40 @@ struct PhotoViewerView: View {
         // Land on the neighbour that slid into this slot.
         let newIndex = min(idx, remaining.count - 1)
         currentPhotoID = remaining[newIndex].id
+    }
+}
+
+// MARK: - Closing
+
+/// Reports when the pushed screen starts to leave. SwiftUI only has
+/// `onDisappear`, which comes after the transition; UIKit says so as it begins,
+/// and again if an interactive close is let go and the screen stays.
+private struct ClosingObserver: UIViewControllerRepresentable {
+    @Binding var isClosing: Bool
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        // A turn later: UIKit calls these in the middle of a SwiftUI update,
+        // where the change would be dropped.
+        controller.onChange = { closing in
+            DispatchQueue.main.async { isClosing = closing }
+        }
+    }
+
+    final class Controller: UIViewController {
+        var onChange: (Bool) -> Void = { _ in }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            onChange(true)
+        }
+
+        // "Will", not "did": the black has to be back as early as possible.
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            onChange(false)
+        }
     }
 }
 

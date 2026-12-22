@@ -221,7 +221,15 @@ final class CaughtDog {
     /// photo contributes its still (which GalleryPlaybackView holds with a
     /// slow zoom). Falls back to the legacy per-dog fields for any dog
     /// GalleryMigration hasn't reached yet.
+    ///
+    /// Remembered per dog (GallerySlideCache): building it reads every movie
+    /// out of the store and checks its file on disk.
     func gallerySlides(tier: LiveMovieStore.Tier) -> [GallerySlide] {
+        GallerySlideCache.slides(for: self, tier: tier)
+    }
+
+    /// Only GallerySlideCache should call this.
+    func buildGallerySlides(tier: LiveMovieStore.Tier) -> [GallerySlide] {
         let photos = sortedPhotos
         guard !photos.isEmpty else {
             // Pre-gallery dog: one slide from the legacy fields.
@@ -230,7 +238,10 @@ final class CaughtDog {
                 : livePhotoMovieData
             let url = legacyMovie.flatMap { LiveMovieStore.url(for: $0, id: id.uuidString, tier: tier) }
             guard url != nil || imageData != nil else { return [] }
-            return [GallerySlide(id: id.uuidString, movieURL: url, imageData: imageData)]
+            return [GallerySlide(id: id.uuidString, movieURL: url, movieVersion: legacyMovie?.count ?? 0) { [weak self] in
+                guard let self, self.modelContext != nil else { return nil }
+                return self.imageData
+            }]
         }
 
         return photos.map { photo in
@@ -243,10 +254,13 @@ final class CaughtDog {
             return GallerySlide(
                 id: photo.id.uuidString,
                 movieURL: url,
+                movieVersion: movieData?.count ?? 0
+            ) {
                 // Always carried, even for a live photo — it's the poster
-                // frame underneath while the movie spins up.
-                imageData: photo.imageData
-            )
+                // frame underneath while the movie spins up. A deleted
+                // photo's properties can't be read, hence the check.
+                photo.modelContext == nil ? nil : photo.imageData
+            }
         }
     }
 

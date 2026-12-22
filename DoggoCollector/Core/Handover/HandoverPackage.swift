@@ -36,8 +36,8 @@ struct HandoverPackage: Codable {
         var filename: String
         var isPDF: Bool
         var sortIndex: Int
-        /// Key of this attachment's CKAsset field on the shared record —
-        /// see CloudKitHandoverProvider.assetFieldKey(for:).
+        /// Names this attachment's file in `HandoverAcceptance.attachmentData`.
+        /// Not a CloudKit field name: the files travel as one list field.
         var assetFieldKey: String
     }
 

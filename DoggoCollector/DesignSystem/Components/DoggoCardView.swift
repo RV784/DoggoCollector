@@ -31,10 +31,15 @@ struct DoggoCardView: View {
     /// grid of concurrent `AVPlayer`s was the memory/CPU pressure class
     /// decision #19 eliminated. That analogy doesn't hold at this size —
     /// decision #19's problem was ~82MP JPEG decodes (~330MB each), whereas
-    /// a tile-tier movie is a 360×360 HEVC clip. Still uncapped, though:
-    /// watch real-device scroll smoothness if a user has many live-photo
-    /// dogs visible at once.
+    /// a tile-tier movie is a small HEVC clip. The Pack screen keeps the
+    /// number of players down with `playbackState`.
     var slides: [GallerySlide] = []
+    /// Screens that show many cards pass `.offscreen` / `.paused` for the
+    /// ones that shouldn't be running.
+    var playbackState: GalleryPlaybackState = .playing
+
+    /// Shared by the photo and its reflection, so each movie is decoded once.
+    @State private var playback = GalleryPlayback()
 
     private var serialText: String {
         "#" + String(format: "%03d", serialNumber)
@@ -50,6 +55,7 @@ struct DoggoCardView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: cardRadius, style: .continuous))
         .shadow(color: .black.opacity(0.08), radius: 12, y: 6)
+        .drivesGalleryPlayback(playback, slides: slides, state: playbackState)
     }
 
     /// Corner radius for the card's squircle. Larger than the shared
@@ -183,9 +189,13 @@ struct DoggoCardView: View {
     private var mediaFill: some View {
         ZStack {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
+                // An overlay, so the photo's overflow can't widen this stack
+                // and shift the playback above it.
+                Color.clear.overlay {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
             } else {
                 PolkaDotPlaceholder(seed: placeholderSeed)
             }
@@ -195,8 +205,8 @@ struct DoggoCardView: View {
             // matchedGeometryEffect chain this card participates in
             // (decision #5). Only worth mounting when there's actually a
             // sequence — a lone plain photo is already drawn by the still layer.
-            if slides.count > 1 || slides.first?.isMovie == true {
-                GalleryPlaybackView(slides: slides, decodeSize: isCompact ? .tile : .card)
+            if slides.hasPlayback {
+                GalleryPlaybackSurface(playback: playback, decodeSize: isCompact ? .tile : .card)
                     .allowsHitTesting(false)
             }
         }

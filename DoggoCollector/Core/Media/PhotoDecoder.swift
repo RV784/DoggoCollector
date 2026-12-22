@@ -31,10 +31,13 @@ enum PhotoDecoder {
 
     private static let cache = NSCache<NSString, UIImage>()
 
-    static func image(from data: Data?, size: Size, cacheKey: String? = nil) -> UIImage? {
-        guard let data else { return nil }
+    /// `data` is only evaluated on a cache miss: reading a stored photo loads
+    /// its whole file from SwiftData's external storage, which a scrolling
+    /// grid would otherwise do for every card on every update.
+    static func image(from data: @autoclosure () -> Data?, size: Size, cacheKey: String? = nil) -> UIImage? {
         let key = cacheKey.map { "\($0)-\(size.rawValue)" as NSString }
         if let key, let hit = cache.object(forKey: key) { return hit }
+        guard let data = data() else { return nil }
         guard let source = CGImageSourceCreateWithData(
             data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
         else { return nil }

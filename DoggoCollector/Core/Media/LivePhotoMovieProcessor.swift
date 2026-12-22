@@ -65,7 +65,18 @@ enum LivePhotoMovieProcessor {
         }
     }
 
-    private static func transcodeSquareThrowing(input: URL, assetIdentifier: String, tier: Tier) async throws -> Data {
+    /// Re-encodes an already-stored movie without its left `width` pixels.
+    /// Only LiveMovieRepair needs this. nil on any failure.
+    static func removingLeftEdge(width: CGFloat, from input: URL, assetIdentifier: String, tier: Tier) async -> Data? {
+        try? await transcodeSquareThrowing(
+            input: input, assetIdentifier: assetIdentifier, tier: tier, croppingLeft: width)
+    }
+
+    /// `croppingLeft` is in the source's own (oriented) pixels, and keeps the
+    /// source's scale instead of resizing to the tier's.
+    private static func transcodeSquareThrowing(
+        input: URL, assetIdentifier: String, tier: Tier, croppingLeft: CGFloat = 0
+    ) async throws -> Data {
         let outputSide = tier.outputSide
         let bitrate = tier.bitrate
         let asset = AVURLAsset(url: input)
@@ -83,7 +94,7 @@ enum LivePhotoMovieProcessor {
         // applies to the still via imageOrientation.
         let orientedRect = CGRect(origin: .zero, size: naturalSize).applying(preferredTransform)
         let orientedSize = CGSize(width: abs(orientedRect.width), height: abs(orientedRect.height))
-        guard orientedSize.width > 0, orientedSize.height > 0 else {
+        guard orientedSize.width > croppingLeft, orientedSize.height > 0 else {
             throw TranscodeError.invalidGeometry
         }
 
@@ -92,10 +103,16 @@ enum LivePhotoMovieProcessor {
         // its full viewfinder frame too since decision #44, so the two frame
         // identically. Dimensions rounded to even: H.264/HEVC need it.
         let shorterSide = min(orientedSize.width, orientedSize.height)
-        let scale = outputSide / shorterSide
+        let scale = croppingLeft > 0 ? 1 : outputSide / shorterSide
         func even(_ v: CGFloat) -> CGFloat { (v / 2).rounded() * 2 }
-        let renderSize = CGSize(width: even(orientedSize.width * scale), height: even(orientedSize.height * scale))
+        let renderSize = CGSize(width: even((orientedSize.width - croppingLeft) * scale), height: even(orientedSize.height * scale))
+        // The rotated frame doesn't have to land at the origin: the camera can
+        // write its shift for a slightly larger frame than naturalSize. Used
+        // as is, that pushed the picture ~10% right and left a black strip
+        // down the left of every live video (decision #61).
         let layerTransform = preferredTransform
+            .concatenating(CGAffineTransform(
+                translationX: -orientedRect.minX - croppingLeft, y: -orientedRect.minY))
             .concatenating(CGAffineTransform(scaleX: scale, y: scale))
 
         let composition = AVMutableVideoComposition()

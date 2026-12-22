@@ -40,6 +40,7 @@ struct GalleryHeroView: View {
     /// box, and only then get centred into the smaller frame — which pushed
     /// the item-count line out of the visible area. Deterministic here.
     var height: CGFloat = 430
+    var playbackState: GalleryPlaybackState = .playing
 
     private var photoCount: Int {
         max(dog.sortedPhotos.count, dog.coverImageData == nil ? 0 : 1)
@@ -62,7 +63,7 @@ struct GalleryHeroView: View {
             // anything the media overhangs is simply clipped.
             Color.clear
                 .overlay {
-                    GalleryPlaybackView(slides: dog.gallerySlides(tier: .full), decodeSize: .card)
+                    GalleryPlaybackView(slides: dog.gallerySlides(tier: .full), decodeSize: .card, state: playbackState)
                 }
                 .clipped()
 
