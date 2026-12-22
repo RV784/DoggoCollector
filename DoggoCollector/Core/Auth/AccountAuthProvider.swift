@@ -19,6 +19,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import GoogleSignIn
 import Supabase
 import UIKit
 
@@ -179,22 +180,35 @@ final class AccountAuthProvider: AuthProviding {
         await adoptServerUsernameIfNeeded()
     }
 
-    // MARK: - Sign in with Google (web OAuth via ASWebAuthenticationSession)
+    // MARK: - Sign in with Google (Google's own iOS SDK)
+
+    // The SDK, not Supabase's web flow: there the user signs in "to continue to
+    // <project-ref>.supabase.co"; here Google names the app (decision #56). The
+    // ID token goes to Supabase exactly like Apple's, nonce included.
 
     func signInWithGoogle() async throws {
-        guard let client = SupabaseService.client else { return }
+        guard let client = SupabaseService.client,
+              let presenter = Self.topViewController() else { return }
         EventTracker.track("sign_in_started", ["provider": "google"])
         isSigningIn = true
         defer { isSigningIn = false }
         let session: Session
         do {
-            session = try await client.auth.signInWithOAuth(
-                provider: .google,
-                redirectTo: SupabaseConfig.redirectURL
-            ) { webSession in
-                // Don't share Safari cookies — every sign-in is an explicit choice.
-                webSession.prefersEphemeralWebBrowserSession = true
-            }
+            let nonce = Self.randomNonce()
+            let google = GIDSignIn.sharedInstance
+            google.configuration = GIDConfiguration(clientID: SupabaseConfig.googleClientID)
+            // Forget any earlier Google account — every sign-in is an explicit choice.
+            google.signOut()
+            let result = try await google.signIn(
+                withPresenting: presenter, hint: nil, additionalScopes: nil, nonce: Self.sha256(nonce)
+            )
+            guard let idToken = result.user.idToken?.tokenString else { throw AccountError.missingToken }
+            session = try await client.auth.signInWithIdToken(
+                credentials: OpenIDConnectCredentials(
+                    provider: .google, idToken: idToken,
+                    accessToken: result.user.accessToken.tokenString, nonce: nonce
+                )
+            )
         } catch {
             Self.trackFailure(error, provider: "google")
             throw error
@@ -236,11 +250,23 @@ final class AccountAuthProvider: AuthProviding {
 
     // MARK: - Helpers
 
+    /// The user backed out of the Apple or Google sheet.
+    static func isCancellation(_ error: Error) -> Bool {
+        (error as? ASAuthorizationError)?.code == .canceled
+            || (error as? GIDSignInError)?.code == .canceled
+    }
+
+    private static func topViewController() -> UIViewController? {
+        var top = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }
+            .first?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        return top
+    }
+
     /// A user backing out of the sheet isn't a failure worth alarming on.
     private static func trackFailure(_ error: Error, provider: String) {
-        let cancelled = (error as? ASAuthorizationError)?.code == .canceled
-            || (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin
-        EventTracker.track(cancelled ? "sign_in_cancelled" : "sign_in_failed",
+        EventTracker.track(isCancellation(error) ? "sign_in_cancelled" : "sign_in_failed",
                            ["provider": .string(provider), "error": .string(error.localizedDescription)])
     }
 
@@ -256,7 +282,7 @@ final class AccountAuthProvider: AuthProviding {
 
     enum AccountError: LocalizedError {
         case missingToken
-        var errorDescription: String? { "Apple didn't return a sign-in token. Please try again." }
+        var errorDescription: String? { "No sign-in token came back. Please try again." }
     }
 }
 

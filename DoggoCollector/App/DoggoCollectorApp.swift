@@ -3,6 +3,7 @@
 //  DoggoCollector
 //
 
+import GoogleSignIn
 import SwiftUI
 import SwiftData
 
@@ -60,6 +61,8 @@ struct DoggoCollectorApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // The Google sign-in page's way back into the app.
+                .onOpenURL { GIDSignIn.sharedInstance.handle($0) }
                 .environment(authProvider)
                 .environment(sync)
                 .environment(entitlements)

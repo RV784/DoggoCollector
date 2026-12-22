@@ -66,6 +66,9 @@ final class SupabaseSync {
     /// Comfortably inside the server's 6-month purge, so a cleared backup is
     /// always noticed.
     private static let fullResendAfter: TimeInterval = 150 * 24 * 3600
+    /// Rows belong to an account AND an id: two accounts used on one phone
+    /// each keep their own copy of the same dogs (decision #56).
+    private static let rowKey = "user_id,id"
 
     private init() {}
 
@@ -94,9 +97,14 @@ final class SupabaseSync {
         defer { isSyncing = false }
 
         var hashes = loadHashes(for: userID)
-        if let last = UserDefaults.standard.object(forKey: lastSyncKey(for: userID)) as? Date,
-           Date().timeIntervalSince(last) > Self.fullResendAfter {
-            hashes = [:]   // the server may have cleared this backup — rebuild it
+        let last = UserDefaults.standard.object(forKey: lastSyncKey(for: userID)) as? Date ?? .distantPast
+        if Date().timeIntervalSince(last) > Self.fullResendAfter {
+            // The server may have cleared this backup — rebuild it. No date at
+            // all counts too: builds before decision #53 never recorded one.
+            // Blank the row hashes rather than drop them, so rows deleted
+            // locally are still removed remotely; `file/` markers stay, since
+            // the server never clears files.
+            for key in hashes.keys where !key.hasPrefix("file/") { hashes[key] = "" }
         }
         let uploadFiles = await !Self.hasICloudAccount()
         do {
@@ -239,7 +247,8 @@ final class SupabaseSync {
         let changed = rows.filter { hashes[key(table, $0.id)] != $0.contentHash }
         guard !changed.isEmpty else { return }
         for chunk in changed.chunked(into: 200) {
-            try await client.from(table).upsert(chunk, returning: .minimal).execute()
+            try await client.from(table)
+                .upsert(chunk, onConflict: Self.rowKey, returning: .minimal).execute()
             for row in chunk { hashes[key(table, row.id)] = row.contentHash }
         }
     }
@@ -262,7 +271,8 @@ final class SupabaseSync {
                 _ = try? await bucket.remove(paths: [uploaded])
                 hashes.removeValue(forKey: fileKey)
             }
-            try await client.from(table).upsert(row, returning: .minimal).execute()
+            try await client.from(table)
+                .upsert(row, onConflict: Self.rowKey, returning: .minimal).execute()
             hashes[key(table, row.id)] = row.contentHash
         }
     }
@@ -282,7 +292,8 @@ final class SupabaseSync {
         guard !gone.isEmpty else { return }
         let ids = gone.map { String($0.dropFirst(prefix.count)) }
         for chunk in ids.chunked(into: 200) {
-            try await client.from(table).delete().in("id", values: chunk).execute()
+            try await client.from(table).delete()
+                .eq("user_id", value: userID).in("id", values: chunk).execute()
             if table == "medical_attachments" {
                 // Storage paths are derived from the id, extension unknown
                 // here — remove both candidates; a missing path is a no-op.

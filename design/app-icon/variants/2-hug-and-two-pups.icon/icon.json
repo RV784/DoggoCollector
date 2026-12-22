@@ -1,0 +1,294 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.98039,0.72157,0.23922,1.00000",
+          "srgb:0.96078,0.65098,0.13725,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.29020,0.21176,0.12157,1.00000",
+          "srgb:0.16863,0.12549,0.07451,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Caption",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "caption.svg",
+          "name": "Caption"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Glass strip",
+      "blur-material": 0.6,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "strip.svg",
+          "name": "Strip",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              440
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.8
+      }
+    },
+    {
+      "name": "Dogs and hands",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "cocoa-face.svg",
+          "name": "Cocoa face"
+        },
+        {
+          "glass": true,
+          "image-name": "cocoa-ears.svg",
+          "name": "Cocoa ears",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.87843,0.55686,0.04314,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.55,0.55,0.55,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "cocoa-head.svg",
+          "name": "Cocoa head",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.47,0.33,0.22,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.42,0.42,0.42,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "cocoa-body.svg",
+          "name": "Cocoa body",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.47,0.33,0.22,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.42,0.42,0.42,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "indie-face.svg",
+          "name": "Indie face"
+        },
+        {
+          "glass": true,
+          "image-name": "indie-head.svg",
+          "name": "Indie head"
+        },
+        {
+          "glass": true,
+          "image-name": "indie-ears.svg",
+          "name": "Indie ears"
+        },
+        {
+          "glass": true,
+          "image-name": "sleeve.svg",
+          "name": "Sleeve",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.43,0.58,0.61,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.38,0.38,0.38,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "hand.svg",
+          "name": "Hand",
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.5,0.5,0.5,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "cream-face.svg",
+          "name": "Cream face"
+        },
+        {
+          "glass": true,
+          "image-name": "cream-ears.svg",
+          "name": "Cream ears",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.87843,0.55686,0.04314,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.55,0.55,0.55,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "cream-head.svg",
+          "name": "Cream head"
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Bodies and person",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "reflection.svg",
+          "name": "Reflection"
+        },
+        {
+          "glass": false,
+          "image-name": "indie-body.svg",
+          "name": "Indie body"
+        },
+        {
+          "glass": false,
+          "image-name": "cream-body.svg",
+          "name": "Cream body"
+        },
+        {
+          "glass": true,
+          "image-name": "hair.svg",
+          "name": "Hair"
+        },
+        {
+          "glass": true,
+          "image-name": "skull.svg",
+          "name": "Skull",
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.45,0.45,0.45,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "torso.svg",
+          "name": "Torso",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.36,0.49,0.52,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.3,0.3,0.3,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

@@ -248,3 +248,78 @@ revoke all on function public.purge_inactive_backups() from public, anon, authen
 
 -- Daily at 03:30 UTC. Re-running replaces the job of the same name.
 select cron.schedule('purge-inactive-backups', '30 3 * * *', 'select public.purge_inactive_backups()');
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- v5 (2026-12-22, decision #56): rows are keyed PER ACCOUNT, not globally.
+-- Row ids are minted on the device, so two accounts used on one phone (Apple
+-- one day, Google the next) hold the same dogs with the same ids. With `id`
+-- alone as the key, the second account's upload hit the first account's row
+-- and RLS rejected the whole batch. Key = (user_id, id) everywhere, and
+-- children reference their parent within the same account.
+-- Safe to re-run: skipped once dogs already has the two-column key.
+-- ═══════════════════════════════════════════════════════════════════════════
+do $$
+begin
+    if (select array_length(conkey, 1) from pg_constraint
+        where conrelid = 'public.dogs'::regclass and contype = 'p') = 1 then
+        alter table public.care_entries         drop constraint care_entries_dog_id_fkey;
+        alter table public.medication_schedules drop constraint medication_schedules_dog_id_fkey;
+        alter table public.medical_records      drop constraint medical_records_dog_id_fkey;
+        alter table public.medical_attachments  drop constraint medical_attachments_record_id_fkey;
+
+        alter table public.dogs                 drop constraint dogs_pkey,                 add primary key (user_id, id);
+        alter table public.care_entries         drop constraint care_entries_pkey,         add primary key (user_id, id);
+        alter table public.medication_schedules drop constraint medication_schedules_pkey, add primary key (user_id, id);
+        alter table public.medical_records      drop constraint medical_records_pkey,      add primary key (user_id, id);
+        alter table public.medical_attachments  drop constraint medical_attachments_pkey,  add primary key (user_id, id);
+
+        alter table public.care_entries         add constraint care_entries_dog_fkey
+            foreign key (user_id, dog_id) references public.dogs (user_id, id) on delete cascade;
+        alter table public.medication_schedules add constraint medication_schedules_dog_fkey
+            foreign key (user_id, dog_id) references public.dogs (user_id, id) on delete cascade;
+        alter table public.medical_records      add constraint medical_records_dog_fkey
+            foreign key (user_id, dog_id) references public.dogs (user_id, id) on delete cascade;
+        alter table public.medical_attachments  add constraint medical_attachments_record_fkey
+            foreign key (user_id, record_id) references public.medical_records (user_id, id) on delete cascade;
+    end if;
+end $$;
+
+-- Indexes for the new keys (dogs_user_id_idx is covered by the primary key).
+drop index if exists public.dogs_user_id_idx;
+drop index if exists public.care_entries_dog_id_idx;
+drop index if exists public.medication_schedules_dog_id_idx;
+drop index if exists public.medical_records_dog_id_idx;
+drop index if exists public.medical_attachments_record_id_idx;
+create index if not exists care_entries_dog_idx         on public.care_entries (user_id, dog_id);
+create index if not exists medication_schedules_dog_idx on public.medication_schedules (user_id, dog_id);
+create index if not exists medical_records_dog_idx      on public.medical_records (user_id, dog_id);
+create index if not exists medical_attachments_rec_idx  on public.medical_attachments (user_id, record_id);
+
+-- The 6-month cleanup now also counts session refreshes (the app does one
+-- whenever it opens with an expired token), so an account in daily use is
+-- never "inactive" just because its app version doesn't report last_seen_at.
+create or replace function public.purge_inactive_backups() returns integer
+language plpgsql security definer set search_path = public as $$
+declare cleared integer;
+begin
+    with stale as (
+        select u.id
+        from auth.users u
+        left join public.profiles p on p.id = u.id
+        where greatest(coalesce(p.last_seen_at, '-infinity'),
+                       coalesce(u.last_sign_in_at, '-infinity'),
+                       coalesce((select max(greatest(s.updated_at, s.refreshed_at at time zone 'utc'))
+                                 from auth.sessions s where s.user_id = u.id), '-infinity'),
+                       u.created_at) < now() - interval '6 months'
+    )
+    delete from public.dogs d using stale where d.user_id = stale.id;
+    get diagnostics cleared = row_count;
+    delete from cron.job_run_details where end_time < now() - interval '14 days';
+    return cleared;
+end $$;
+revoke all on function public.purge_inactive_backups() from public, anon, authenticated;
+
+-- PAUSED until a real phone has synced with the current build. Re-enable:
+--   select cron.alter_job((select jobid from cron.job where jobname = 'purge-inactive-backups'), active := true);
+select cron.alter_job((select jobid from cron.job where jobname = 'purge-inactive-backups'), active := false);
+notify pgrst, 'reload schema';

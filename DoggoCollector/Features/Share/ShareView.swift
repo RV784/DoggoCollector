@@ -162,7 +162,7 @@ struct ShareView: View {
                 Image(systemName: "pawprint.circle.fill")
                     .font(.system(size: 28))
                     .foregroundStyle(DoggoColor.marigold)
-                Text("Wag Club — Every Dog Counts")
+                Text("MyDoggos — Every Dog Counts")
                     .font(DoggoTextStyle.caption)
                     .foregroundStyle(DoggoColor.ink)
             }

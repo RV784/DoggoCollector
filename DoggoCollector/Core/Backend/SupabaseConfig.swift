@@ -21,9 +21,14 @@ enum SupabaseConfig {
     /// Project Settings → API Keys → publishable / anon key.
     static let publishableKey = "sb_publishable_7LS06_pzTWopZIZbUQ030Q_AJgQJwZ1"
 
-    /// Where the Google web-OAuth flow returns to. ASWebAuthenticationSession
-    /// intercepts this scheme itself, so it needs no Info.plist URL type —
-    /// but it MUST be listed under Auth → URL Configuration → Redirect URLs.
+    /// The "Wag Club iOS" OAuth client (Google Cloud → Clients; a public id,
+    /// not a secret). It must be listed under Supabase → Auth → Providers →
+    /// Google → Client IDs, and its reversed form is the URL scheme in
+    /// Info.plist — change all three together.
+    static let googleClientID = "735360895430-12e438drhvf0eog2l9plbvdgh7qarnvq.apps.googleusercontent.com"
+
+    /// Supabase's default redirect for web-based auth. Nothing uses a web
+    /// flow since Google moved to its own SDK (decision #56).
     static let redirectURL = URL(string: "doggocollector://auth-callback")!
 
     /// Private Storage bucket for medical-record attachments (vet PDFs and

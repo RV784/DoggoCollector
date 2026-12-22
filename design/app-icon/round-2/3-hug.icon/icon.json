@@ -1,0 +1,186 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "srgb:0.98039,0.72157,0.23922,1.00000",
+          "srgb:0.96078,0.65098,0.13725,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.29020,0.21176,0.12157,1.00000",
+          "srgb:0.16863,0.12549,0.07451,1.00000"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Caption",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "caption.svg",
+          "name": "Caption"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Glass strip",
+      "blur-material": 0.6,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "strip.svg",
+          "name": "Strip",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              440
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.8
+      }
+    },
+    {
+      "name": "Head",
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "hand.svg",
+          "name": "Hand",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.55000,0.37500,0.16000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.36000,0.36000,0.36000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "face.svg",
+          "name": "Face"
+        },
+        {
+          "glass": true,
+          "image-name": "ears.svg",
+          "name": "Ears",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.87843,0.55686,0.04314,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.55000,0.55000,0.55000,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "head.svg",
+          "name": "Head"
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Body and reflection",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "reflection.svg",
+          "name": "Reflection"
+        },
+        {
+          "glass": false,
+          "image-name": "collar.svg",
+          "name": "Collar"
+        },
+        {
+          "glass": false,
+          "image-name": "body.svg",
+          "name": "Body"
+        },
+        {
+          "glass": true,
+          "image-name": "person.svg",
+          "name": "Person",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.55000,0.37500,0.16000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.36000,0.36000,0.36000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
+  }
+}

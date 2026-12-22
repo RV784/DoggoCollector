@@ -1,0 +1,3 @@
+/* iOS shows this name in its web sign-in prompt. */
+"CFBundleName" = "MyDoggos";
+"CFBundleDisplayName" = "MyDoggos";

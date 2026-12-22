@@ -2,8 +2,8 @@
 //  SignInButtons.swift
 //  DoggoCollector
 //
-//  Sign in with Apple (native sheet) and Google (web sign-in via
-//  ASWebAuthenticationSession), both landing on the Supabase account the
+//  Sign in with Apple (native sheet) and Google (Google's own
+//  sign-in SDK), both landing on the Supabase account the
 //  pack is backed up under (CLAUDE.md decision #36). Shown inside the
 //  Welcome screen's glass panel.
 //
@@ -94,8 +94,7 @@ struct SignInButtons: View {
             try await work()
         } catch {
             // Backing out of either sheet isn't an error worth showing.
-            if (error as? ASAuthorizationError)?.code == .canceled { return }
-            if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { return }
+            if AccountAuthProvider.isCancellation(error) { return }
             withAnimation { errorMessage = "Couldn't sign you in. Please try again." }
         }
     }

@@ -1,124 +1,232 @@
 {
-  "color-space-for-untagged-svg-colors" : "display-p3",
-  "features" : [
-    "refractivity",
-    "specular-location"
-  ],
-  "fill" : {
-    "automatic-gradient" : "display-p3:0.87095,0.96783,0.61499,1.00000"
-  },
-  "groups" : [
+  "fill-specializations": [
     {
-      "blend-mode" : "plus-darker",
-      "blur-material" : 0.6,
-      "hidden" : false,
-      "layers" : [
-        {
-          "image-name" : "Solid_white.svg.png",
-          "name" : "Solid_white.svg",
-          "position" : {
-            "scale" : 0.4,
-            "translation-in-points" : [
-              138,
-              1000
-            ]
-          }
-        }
-      ],
-      "lighting" : "individual",
-      "refractivity" : {
-        "depth" : 0,
-        "enabled" : true,
-        "strength" : 0.5928515625
-      },
-      "shadow" : {
-        "kind" : "layer-color",
-        "opacity" : 1
-      },
-      "specular" : "outside",
-      "translucency" : {
-        "enabled" : true,
-        "value" : 1
-      }
-    },
-    {
-      "layers" : [
-        {
-          "fill" : "none",
-          "glass" : false,
-          "hidden" : false,
-          "image-name" : "IMG_3948.HEIC",
-          "name" : "IMG_3948",
-          "position" : {
-            "scale" : 0.5,
-            "translation-in-points" : [
-              -83,
-              -192
-            ]
-          }
-        }
-      ],
-      "lighting" : "combined",
-      "refractivity" : {
-        "depth" : 0.9573046875,
-        "enabled" : true,
-        "strength" : -0.95453125
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
-      }
-    },
-    {
-      "layers" : [
-
-      ],
-      "position" : {
-        "scale" : 1,
-        "translation-in-points" : [
-          2,
-          1
+      "value": {
+        "linear-gradient": [
+          "srgb:0.98039,0.72157,0.23922,1.00000",
+          "srgb:0.96078,0.65098,0.13725,1.00000"
         ]
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
       }
     },
     {
-      "layers" : [
-
-      ],
-      "lighting" : "combined",
-      "refractivity" : {
-        "depth" : 0.9573046875,
-        "enabled" : true,
-        "strength" : -0.95453125
-      },
-      "shadow" : {
-        "kind" : "neutral",
-        "opacity" : 0.5
-      },
-      "specular" : true,
-      "translucency" : {
-        "enabled" : true,
-        "value" : 0.3
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "srgb:0.29020,0.21176,0.12157,1.00000",
+          "srgb:0.16863,0.12549,0.07451,1.00000"
+        ]
       }
     }
   ],
-  "supported-platforms" : {
-    "circles" : [
-      "watchOS"
-    ],
-    "squares" : "shared"
+  "groups": [
+    {
+      "name": "Caption",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "caption.svg",
+          "name": "Caption"
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Glass strip",
+      "blur-material": 0.6,
+      "layers": [
+        {
+          "glass": true,
+          "image-name": "strip.svg",
+          "name": "Strip",
+          "position": {
+            "scale": 1,
+            "translation-in-points": [
+              0,
+              440
+            ]
+          }
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.8
+      }
+    },
+    {
+      "name": "Dogs and hands",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "indie-face.svg",
+          "name": "Indie face"
+        },
+        {
+          "glass": true,
+          "image-name": "indie-head.svg",
+          "name": "Indie head"
+        },
+        {
+          "glass": true,
+          "image-name": "indie-ears.svg",
+          "name": "Indie ears"
+        },
+        {
+          "glass": true,
+          "image-name": "sleeve.svg",
+          "name": "Sleeve",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.43,0.58,0.61,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.38,0.38,0.38,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "hand.svg",
+          "name": "Hand",
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.5,0.5,0.5,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": false,
+          "image-name": "cream-face.svg",
+          "name": "Cream face"
+        },
+        {
+          "glass": true,
+          "image-name": "cream-ears.svg",
+          "name": "Cream ears",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.87843,0.55686,0.04314,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.55,0.55,0.55,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "cream-head.svg",
+          "name": "Cream head"
+        }
+      ],
+      "lighting": "individual",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.35
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Bodies and person",
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "reflection.svg",
+          "name": "Reflection"
+        },
+        {
+          "glass": false,
+          "image-name": "indie-body.svg",
+          "name": "Indie body"
+        },
+        {
+          "glass": false,
+          "image-name": "cream-body.svg",
+          "name": "Cream body"
+        },
+        {
+          "glass": true,
+          "image-name": "hair.svg",
+          "name": "Hair"
+        },
+        {
+          "glass": true,
+          "image-name": "skull.svg",
+          "name": "Skull",
+          "fill-specializations": [
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.45,0.45,0.45,1.00000"
+              }
+            }
+          ]
+        },
+        {
+          "glass": true,
+          "image-name": "torso.svg",
+          "name": "Torso",
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.36,0.49,0.52,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "srgb:0.3,0.3,0.3,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "iOS"
+    ]
   }
 }

@@ -421,7 +421,7 @@ struct LivingShelterPass: View {
                     (Text("Self-issued by guardian ").foregroundColor(DoggoColor.inkMuted)
                      + Text(model.handle).foregroundColor(DoggoColor.ink).bold()
                      + Text(" via ").foregroundColor(DoggoColor.inkMuted)
-                     + Text("Wag Club").foregroundColor(DoggoColor.ink).bold()
+                     + Text("MyDoggos").foregroundColor(DoggoColor.ink).bold()
                      + Text(" \u{00B7} \(model.issuedDisplay) \u{00B7} \(model.serialDisplay). A caretaker's record. Not a government or veterinary document.")
                         .foregroundColor(DoggoColor.inkMuted))
                         .font(DoggoFont.body(11.5)).lineSpacing(3)

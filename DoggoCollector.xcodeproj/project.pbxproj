@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		AB5B0A0130100001006ECA42 /* Supabase in Frameworks */ = {isa = PBXBuildFile; productRef = AB5B0A0230100001006ECA42 /* Supabase */; };
 		FB5B0A0130100001006ECA42 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = FB5B0A0230100001006ECA42 /* FirebaseAnalytics */; };
+		6B5B0A0130100001006ECA42 /* GoogleSignIn in Frameworks */ = {isa = PBXBuildFile; productRef = 6B5B0A0230100001006ECA42 /* GoogleSignIn */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 			files = (
 				AB5B0A0130100001006ECA42 /* Supabase in Frameworks */,
 				FB5B0A0130100001006ECA42 /* FirebaseAnalytics in Frameworks */,
+				6B5B0A0130100001006ECA42 /* GoogleSignIn in Frameworks */,
 			);
 		};
 		AB4561982FF79BEC00B0ACF9 /* Frameworks */ = {
@@ -128,6 +130,7 @@
 			packageProductDependencies = (
 				AB5B0A0230100001006ECA42 /* Supabase */,
 				FB5B0A0230100001006ECA42 /* FirebaseAnalytics */,
+				6B5B0A0230100001006ECA42 /* GoogleSignIn */,
 			);
 			productName = DoggoCollector;
 			productReference = AB45618E2FF79BEA00B0ACF9 /* DoggoCollector.app */;
@@ -210,6 +213,7 @@
 			packageReferences = (
 				AB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "supabase-swift" */,
 				FB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+				6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = AB45618F2FF79BEA00B0ACF9 /* Products */;
@@ -406,10 +410,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DoggoCollector/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Wag Club";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Wag Club uses your camera to photograph the dogs you meet.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Wag Club uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Wag Club saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
+				INFOPLIST_KEY_CFBundleDisplayName = "MyDoggos";
+				INFOPLIST_KEY_NSCameraUsageDescription = "MyDoggos uses your camera to photograph the dogs you meet.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MyDoggos uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MyDoggos saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -443,10 +447,10 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = DoggoCollector/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Wag Club";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Wag Club uses your camera to photograph the dogs you meet.";
-				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Wag Club uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Wag Club saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
+				INFOPLIST_KEY_CFBundleDisplayName = "MyDoggos";
+				INFOPLIST_KEY_NSCameraUsageDescription = "MyDoggos uses your camera to photograph the dogs you meet.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "MyDoggos uses your rough location to note the neighbourhood where you met each dog and to find vets and shelters nearby.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "MyDoggos saves the photos you take of dogs, and the cards and posters you make, to your Photos library.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -606,6 +610,14 @@
 				minimumVersion = 12.19.2;
 			};
 		};
+		6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/google/GoogleSignIn-iOS.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 10.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -618,6 +630,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FB5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseAnalytics;
+		};
+		6B5B0A0230100001006ECA42 /* GoogleSignIn */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 6B5B0A0330100001006ECA42 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */;
+			productName = GoogleSignIn;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
