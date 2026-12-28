@@ -53,6 +53,7 @@ struct DoggoCollectorApp: App {
         // Backs up everything except dog pictures once the user is signed in,
         // and records what they do (EventTracker → the `events` table).
         SupabaseSync.shared.start(container: modelContainer, auth: auth, entitlements: store)
+        TrainingShare.shared.start(container: modelContainer)
         // Firebase Analytics (decision #52) — a no-op until
         // GoogleService-Info.plist is in the bundle.
         EventTracker.shared.start()
@@ -71,6 +72,7 @@ struct DoggoCollectorApp: App {
                 // that account); otherwise at most every 12h (decision #51).
                 .task(id: authProvider.userID) {
                     EventTracker.shared.identify(accountID: authProvider.accountID)
+                    TrainingShare.shared.accountChanged(to: authProvider.userID)
                     await sync.syncIfDue()
                 }
                 .onChange(of: scenePhase) { _, phase in

@@ -22,6 +22,7 @@ struct PosterStudioPanel: View {
     var appeared: Bool
     var onShare: () -> Void
     var onDetails: () -> Void
+    var onLookFor: () -> Void
     var onAddLine: () -> Void
     var onPickHero: (UUID) -> Void
 
@@ -182,10 +183,14 @@ struct PosterStudioPanel: View {
 
     // MARK: - The words
 
-    /// Details and the handwritten line open their editors; the number is a
-    /// switch. Three rows, one card.
+    /// The description, details and the handwritten line open their editors;
+    /// the number is a switch. One card.
     private var rows: some View {
         VStack(spacing: 0) {
+            if poster.purpose == .missing {
+                row(glyph: "eye.fill", title: "What to look for", detail: lookForSummary, action: onLookFor)
+                divider
+            }
             row(glyph: "character.cursor.ibeam", title: "Edit details", detail: detailsSummary, action: onDetails)
             divider
             row(glyph: "signature", title: "Add a line",
@@ -205,6 +210,12 @@ struct PosterStudioPanel: View {
         let c = poster.content
         let parts = [c.name, c.blockLeftBig, c.blockRightValue].filter { !$0.isEmpty }
         return parts.isEmpty ? "Name, where and when, your number" : parts.joined(separator: " \u{00B7} ")
+    }
+
+    private var lookForSummary: String {
+        let waiting = poster.content.openSuggestions.count
+        if waiting > 0 { return "\(waiting) \(waiting == 1 ? "thing" : "things") from the photos to check" }
+        return poster.content.blockBottomText.isEmpty ? "Coat, ears, markings, a collar" : poster.content.blockBottomText
     }
 
     private func row(glyph: String, title: String, detail: String, action: @escaping () -> Void) -> some View {

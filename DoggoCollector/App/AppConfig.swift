@@ -7,6 +7,8 @@
 //  subjectType/theme) while reusing everything in Core/ and DesignSystem/.
 //
 
+import Foundation
+
 enum AppConfig {
     static let subjectType = "dog"
     static let tenantId = "doggo-collector"
@@ -21,4 +23,9 @@ enum AppConfig {
     /// Set to false to bring back the paid unlock after six wards, which
     /// also needs the in-app purchase created in App Store Connect.
     static let isEverythingFree = true
+
+    /// The published privacy policy. While it's nil, nobody is asked to share
+    /// dog photos for training and Settings doesn't offer it (TrainingShare):
+    /// set this only once the policy that covers it is online.
+    static let privacyPolicyURL: URL? = nil
 }

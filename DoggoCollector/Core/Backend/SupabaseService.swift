@@ -31,4 +31,22 @@ enum SupabaseService {
             )
         )
     }()
+
+    /// Deletes every file a person has in a bucket, page by page (a list
+    /// returns at most 100 unless asked otherwise). Lists their folder rather
+    /// than trusting this phone's own notes: another phone may have sent some
+    /// of it. Throws if anything is left.
+    static func deleteAllFiles(in bucket: String, of userID: UUID, client: SupabaseClient) async throws {
+        let folder = userID.uuidString.lowercased()
+        let files = client.storage.from(bucket)
+        while true {
+            let page = try await files.list(path: folder, options: SearchOptions(limit: 100))
+            guard !page.isEmpty else { return }
+            let removed = try await files.remove(paths: page.map { "\(folder)/\($0.name)" })
+            // Asked to delete, nothing went: say so instead of looping.
+            guard !removed.isEmpty else { throw DeletionError.filesLeft }
+        }
+    }
+
+    private enum DeletionError: Error { case filesLeft }
 }

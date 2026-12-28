@@ -4,12 +4,11 @@
 //
 //  The Poster Maker's traits: only what's actually known about the dog.
 //  Two sources — the app's own records (breed, sex, sterilization, a logged
-//  vaccination) and what Vision read off the dog's photos
-//  (DogAppearanceSummary: coat colours, markings, ears, tail, and coat
-//  length/size from a confident breed). Nothing is made up: a Missing poster
-//  that says "black coat" for a tan dog works against finding it, so anything
-//  unknown stays blank for the person to fill in, and weak reads (a possible
-//  collar) arrive as switched-off suggestions.
+//  vaccination) and what was read off the dog's photos (DogAppearanceSummary:
+//  coat colours, ears, collar, and coat length/size from a confident breed).
+//  Nothing is made up: a Missing poster that says "black coat" for a tan dog
+//  works against finding it, so anything unknown stays blank for the person
+//  to fill in, and weak reads (markings) are only offered to them.
 //
 
 import Foundation
@@ -23,15 +22,27 @@ nonisolated struct PosterChip: Identifiable, Equatable, Codable {
     var confidence: Double
 }
 
+/// What the app filled in for one poster, exactly as the owner first saw it.
+/// Stored next to the poster's words, and never changed by an edit, so the
+/// app's guess can always be told from what the owner settled on
+/// (`PosterContent.blockBottomText` and `blockBottomChip`).
+nonisolated struct PosterReading: Codable, Equatable {
+    /// "Tan & white coat, ears up"
+    var line = ""
+    /// "wears a collar". Empty = not seen, which is not the same as no collar.
+    var collar = ""
+    /// Offered to the owner, never printed unasked: "white chest"…
+    var suggestions: [String] = []
+    /// "model", "vision", "mixed", or "" when nothing was read.
+    var source = ""
+}
+
 struct PosterTraitSet: Equatable {
     /// Ordered candidates. The first three `enabled` render as the poster's
     /// trait chips; the rest are droppable extras in the chip editor.
     var chips: [PosterChip]
-    /// The Missing "LOOK FOR" physical line, e.g. "Tan coat, ears up, curly
-    /// tail". Empty until a real trait model exists — the person writes it.
-    var descriptorLine: String = ""
-    /// Collar chip label ("no collar" / "Brown collar"). Empty = unknown.
-    var collarLabel: String = ""
+    /// What the photos gave the Missing poster's LOOK FOR line.
+    var reading = PosterReading()
     /// Approx age in months, for the Adopt corner badge. nil = unknown.
     var ageMonths: Int? = nil
     /// What Scout found in the photos, ticked off during the ceremony.
@@ -42,7 +53,7 @@ protocol PosterTraitProviding {
     func traits(for dog: CaughtDog, purpose: PosterPurpose) async -> PosterTraitSet
 }
 
-/// Facts the app already holds, plus what Vision read off the photos
+/// Facts the app already holds, plus what was read off the photos
 /// (when a read is available). Nothing guessed, nothing random.
 struct KnownFactsPosterTraitProvider: PosterTraitProviding {
     var appearance: DogAppearanceSummary? = nil
@@ -82,16 +93,16 @@ struct KnownFactsPosterTraitProvider: PosterTraitProviding {
             ordered = Array(facts.prefix(1)) + looks + facts.dropFirst()
         }
 
-        var chips = ordered.enumerated().map { i, text in
+        let chips = ordered.enumerated().map { i, text in
             PosterChip(text: text, enabled: i < 3, confidence: 1)
-        }
-        // A collar is only ever a hint — offered, switched off.
-        if let collar = appearance?.collar {
-            chips.append(PosterChip(text: collar, enabled: false, confidence: 0.4))
         }
         return PosterTraitSet(
             chips: chips,
-            descriptorLine: appearance?.descriptorLine ?? "",
+            reading: PosterReading(
+                line: appearance?.descriptorLine ?? "",
+                collar: appearance?.collar ?? "",
+                suggestions: appearance?.suggestions ?? [],
+                source: appearance?.source ?? ""),
             readings: appearance?.readings ?? [])
     }
 }

@@ -568,6 +568,7 @@ struct PosterView: View {
                 // Two lines' height always, a short line centred in it, so the
                 // card never changes height as someone types.
                 Text(c.blockBottomText).font(PosterFont.baloo(18)).foregroundStyle(PosterPurpose.ink)
+                    .contentTransition(.interpolate)
                     .lineSpacing(-2)
                     .lineLimit(2).minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
@@ -637,7 +638,7 @@ struct PosterView: View {
     private var signature: some View {
         HStack(spacing: 7) {
             PosterPaw(color: p.sigPaw, width: 16)
-            Text("MADE WITH DOGGOCOLLECTOR")
+            Text("MADE WITH MYDOGGOS")
                 .font(PosterFont.nunito(9.5)).tracking(1)
                 .foregroundStyle(p.eyebrow)
         }

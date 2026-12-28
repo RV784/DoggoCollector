@@ -32,7 +32,9 @@ enum SupabaseConfig {
     static let redirectURL = URL(string: "doggocollector://auth-callback")!
 
     /// Private Storage bucket for medical-record attachments (vet PDFs and
-    /// photos of documents). Dog pictures are never uploaded.
+    /// photos of documents). Dog pictures aren't backed up here;
+    /// the only ones that upload are those people chose to share for training
+    /// (TrainingShare, its own bucket).
     static let medicalBucket = "medical-records"
 
     static var projectURL: URL? {

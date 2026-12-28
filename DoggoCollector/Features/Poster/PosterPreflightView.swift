@@ -239,7 +239,7 @@ struct PosterPreflightView: View {
                     .foregroundStyle(Color(hex: 0xFFF6E7))
                     .fixedSize(horizontal: false, vertical: true)
 
-                Text("Every photo of \(dog.name) in the app goes in. We read their colour, size, ears, tail and collar off all of them \u{2014} you can change anything after.")
+                Text("Every photo of \(dog.name) in the app goes in. We read the coat, ears and collar off the clearest ones. You can change anything after.")
                     .font(PosterFont.nunito(13.5, weight: .bold))
                     .foregroundStyle(Color(hex: 0x8E7D64))
                     .lineSpacing(3)

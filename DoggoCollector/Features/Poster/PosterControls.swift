@@ -130,6 +130,55 @@ extension Poster {
 
 }
 
+// MARK: - What the photos suggest
+
+/// Things the app may have seen in the photos but won't print by itself. A tap
+/// adds one to the LOOK FOR line; another tap takes it out.
+struct PosterSuggestionChips: View {
+    @Bindable var poster: Poster
+
+    private var suggestions: [String] { poster.content.reading?.suggestions ?? [] }
+
+    var body: some View {
+        if !suggestions.isEmpty {
+            VStack(alignment: .leading, spacing: 9) {
+                Text("Did we see these right? Tap the ones that fit.")
+                    .font(DoggoTextStyle.caption).foregroundStyle(DoggoColor.inkMuted)
+                FlowLayout(spacing: 8) {
+                    ForEach(suggestions, id: \.self) { phrase in chip(phrase) }
+                }
+            }
+            .sensoryFeedback(.selection, trigger: poster.content.openSuggestions.count)
+        }
+    }
+
+    private func chip(_ phrase: String) -> some View {
+        let added = poster.content.mentions(phrase)
+        return Button {
+            withAnimation(.snappy) {
+                var content = poster.content
+                content.toggle(phrase)
+                poster.content = content
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: added ? "checkmark" : "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .contentTransition(.symbolEffect(.replace))
+                Text(phrase.capitalizedFirstOnly)
+            }
+            .font(DoggoFont.body(14, weight: .semibold))
+            .foregroundStyle(DoggoColor.ink)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(added ? DoggoColor.marigold : DoggoColor.cardWhite, in: Capsule())
+            .overlay { Capsule().strokeBorder(added ? .clear : DoggoColor.inputBorder, lineWidth: 1.5) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(added ? .isSelected : [])
+    }
+}
+
 extension String {
     var capitalizedFirst: String {
         guard let f = first else { return self }

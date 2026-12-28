@@ -16,6 +16,9 @@ private enum SurfaceState {
 }
 
 struct CollectionView: View {
+    /// The launch wall is still on top.
+    var isCovered = false
+
     @Environment(AccountAuthProvider.self) private var authProvider
     @Environment(\.scenePhase) private var scenePhase
     @Environment(DisplayMetrics.self) private var displayMetrics
@@ -35,6 +38,9 @@ struct CollectionView: View {
     /// (decision #45) — nothing's saved until the user says who it is.
     @State private var catchDraft: CatchDraft?
     @State private var toastMessage: String?
+    /// Pack itself is showing, not a screen pushed on top of it.
+    @State private var isOnScreen = false
+    @State private var asksToShareForTraining = false
     /// Gates the live camera feed so it appears only AFTER the pill has finished
     /// growing into the panel — the morph reads as "grow the button, then switch
     /// to the viewfinder." Also keeps all camera-session work out of the morph
@@ -435,7 +441,9 @@ struct CollectionView: View {
             .frame(width: geo.size.width, height: geo.size.height)
             // Adapt to the space we actually have — not to a device, an
             // orientation, or a fold pose (Apple's core guidance for Duo).
+            .onDisappear { isOnScreen = false }
             .onAppear {
+                isOnScreen = true
                 containerSize = geo.size
                 screenSize = fullSize(of: geo)
                 trailingInset = geo.safeAreaInsets.trailing
@@ -523,6 +531,13 @@ struct CollectionView: View {
             .navigationDestination(for: WardsDestination.self) { _ in WardsScreen() }
         }
         .trackScreen("pack")
+        .task(id: canAskToShareForTraining) {
+            // Well clear of the Gotcha card settling back into its button.
+            guard canAskToShareForTraining, (try? await Task.sleep(for: .seconds(1.5))) != nil,
+                  await TrainingShare.shared.confirmShouldAsk(), !Task.isCancelled else { return }
+            asksToShareForTraining = true
+        }
+        .sheet(isPresented: $asksToShareForTraining) { TrainingConsentSheet() }
         .task {
             // Order matters: lift legacy single photos into the gallery
             // first, so the repair pass below sees (and can shrink) the
@@ -547,6 +562,13 @@ struct CollectionView: View {
                 await publishNeighborhoodPresence()
             }
         }
+    }
+
+    /// Once, after the first dog, and only while Pack is at rest: never over
+    /// the camera, the Gotcha screen, another screen or the launch wall.
+    private var canAskToShareForTraining: Bool {
+        TrainingShare.shared.shouldAsk && !catches.isEmpty && surfaceState == .idle
+            && isOnScreen && !isCovered && scenePhase == .active
     }
 
     /// Consent-gated, hash-debounced — cheap to fire from every lifecycle

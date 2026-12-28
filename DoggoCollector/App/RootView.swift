@@ -22,7 +22,7 @@ struct RootView: View {
         } else if authProvider.currentUsername != nil {
             // Signed in: the card wall flies in, then flies back out past the
             // viewer to reveal their Pack underneath.
-            CollectionView()
+            CollectionView(isCovered: !launchWallDone)
                 .overlay {
                     if !launchWallDone {
                         LaunchWallOverlay { launchWallDone = true }

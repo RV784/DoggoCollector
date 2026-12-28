@@ -55,6 +55,10 @@ nonisolated struct PosterContent: Codable, Equatable {
 
     var freeLine: String = ""           // Caveat, ≤90 — caption on 9:16, poster on 4:5
 
+    /// Missing only: what the app read off the photos, before any edit.
+    /// Optional so posters saved before it existed still open.
+    var reading: PosterReading? = nil
+
     enum BottomStyle: String, Codable { case textChip, checkPill, none }
 
     /// Builds per-purpose defaults from the dog + what the app knows. Anything
@@ -76,8 +80,9 @@ nonisolated struct PosterContent: Codable, Equatable {
             c.badgeValue = "1"; c.badgeUnit = "DAY"
             c.blockLeftLabel = "LAST SEEN"; c.blockLeftBig = dayMonth; c.blockLeftSmall = ""
             c.blockRightLabel = "RIGHT AROUND"; c.blockRightValue = place
-            c.blockBottomLabel = "LOOK FOR"; c.blockBottomText = traits.descriptorLine
-            c.blockBottomChip = traits.collarLabel; c.blockBottomStyle = .textChip
+            c.blockBottomLabel = "LOOK FOR"; c.blockBottomText = traits.reading.line
+            c.blockBottomChip = traits.reading.collar; c.blockBottomStyle = .textChip
+            c.reading = traits.reading
             c.contactLabel = "SEEN \(pronoun)?\nCALL ANYTIME"
             c.contactCaption = username.isEmpty ? "reach out anytime" : "\(username), and they mean anytime"
 
@@ -106,6 +111,44 @@ nonisolated struct PosterContent: Codable, Equatable {
             c.contactCaption = username.isEmpty ? "a home visit comes first" : "\(username), a home visit comes first"
         }
         return c
+    }
+
+    // MARK: - What the photos suggest
+
+    /// A read that finished after the poster was made. The words change only
+    /// while they're still the app's own. Where the owner got there first,
+    /// `reading` keeps what they started from, so "did the owner change this?"
+    /// is always `blockBottomText != reading.line`.
+    mutating func take(_ new: PosterReading) {
+        guard let old = reading, new != old else { return }
+        var taken = new
+        if blockBottomText == old.line { blockBottomText = new.line } else { taken.line = old.line }
+        if blockBottomChip == old.collar { blockBottomChip = new.collar } else { taken.collar = old.collar }
+        reading = taken
+    }
+
+    /// Whether the LOOK FOR line already says this.
+    func mentions(_ phrase: String) -> Bool {
+        blockBottomText.localizedCaseInsensitiveContains(phrase)
+    }
+
+    /// Suggestions the owner hasn't added.
+    var openSuggestions: [String] { (reading?.suggestions ?? []).filter { !mentions($0) } }
+
+    /// Adds a suggestion to the end of the LOOK FOR line, or takes it out.
+    mutating func toggle(_ phrase: String) {
+        if mentions(phrase) {
+            // With the comma that joined it, whichever side that's on.
+            for piece in [", " + phrase, phrase + ", ", phrase] {
+                guard let range = blockBottomText.range(of: piece, options: .caseInsensitive) else { continue }
+                blockBottomText.removeSubrange(range)
+                break
+            }
+            blockBottomText = blockBottomText.capitalizedFirstOnly
+        } else {
+            let line = blockBottomText.trimmingCharacters(in: CharacterSet(charactersIn: " ,.\n"))
+            blockBottomText = line.isEmpty ? phrase.capitalizedFirstOnly : line + ", " + phrase
+        }
     }
 
     // MARK: - Helpers

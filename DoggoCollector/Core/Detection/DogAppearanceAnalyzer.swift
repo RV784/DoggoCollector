@@ -4,8 +4,11 @@
 //
 //  Reads what a dog looks like off ONE photo, for the Poster Maker's "look
 //  for" line: coat colours, where the patches are, ears, tail, a possible
-//  collar. All on-device Vision, three requests on one handler:
+//  collar. All on-device Vision, four requests on one handler:
 //
+//  - VNRecognizeAnimalsRequest — how much of the frame the dog fills. With
+//    sharpness, that picks the few photos Apple's model is asked about
+//    (DogPhotoModelReader), whose answer then replaces this read.
 //  - VNGenerateForegroundInstanceMaskRequest — which pixels are the dog, so
 //    the grass and the wall behind it never count as coat colour.
 //  - VNDetectAnimalBodyPoseRequest — 25 joints (nose, eyes, three points per
@@ -29,10 +32,11 @@ import ImageIO
 import CoreGraphics
 import CoreVideo
 
-/// What Vision read off one photo. Stored as JSON on `DogPhoto.appearanceData`.
+/// What was read off one photo: Vision's findings, plus Apple's on-device
+/// model's answer when it was asked. Stored as JSON on `DogPhoto.appearanceData`.
 nonisolated struct PhotoAppearance: Codable, Sendable {
     /// Bump to make every stored read stale (re-read on the next poster).
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var version: Int = PhotoAppearance.currentVersion
     /// False when Vision found no dog-sized subject — nothing else is filled.
@@ -58,6 +62,18 @@ nonisolated struct PhotoAppearance: Codable, Sendable {
     /// "mixed_or_uncertain").
     var breed: String? = nil
     var breedConfidence: Double = 0
+
+    /// Share of the frame the biggest dog fills, 0…1.
+    var dogShare: Double = 0
+    /// How sharp the dog is. Only means anything next to the same dog's
+    /// other photos.
+    var sharpness: Double = 0
+
+    /// Apple's on-device model's answer for this photo. Nil = not asked, or it
+    /// couldn't answer.
+    var model: DogPhotoModelRead? = nil
+    /// The model refused this photo. It would again, so it isn't asked again.
+    var modelDeclined = false
 }
 
 /// Names coat colours from pixels. Families are what patches are made of;
@@ -131,11 +147,13 @@ nonisolated enum DogAppearanceAnalyzer {
         let w = cg.width, h = cg.height
         var out = PhotoAppearance()
 
+        let animalRequest = VNRecognizeAnimalsRequest()
         let maskRequest = VNGenerateForegroundInstanceMaskRequest()
         let poseRequest = VNDetectAnimalBodyPoseRequest()
         let classifyRequest = VNClassifyImageRequest()
         let handler = VNImageRequestHandler(cgImage: cg, orientation: .up)
         // Separately, so one failing request doesn't cost the others.
+        try? handler.perform([animalRequest])
         try? handler.perform([maskRequest])
         try? handler.perform([poseRequest])
         try? handler.perform([classifyRequest])
@@ -143,6 +161,14 @@ nonisolated enum DogAppearanceAnalyzer {
         if let leash = classifyRequest.results?.first(where: { $0.identifier == "leash" }) {
             out.leash = Double(leash.confidence)
         }
+
+        // The biggest dog in the frame, and how sharp it is.
+        let dogBox = (animalRequest.results ?? [])
+            .filter { $0.labels.contains { $0.identifier == VNAnimalIdentifier.dog.rawValue } }
+            .map(\.boundingBox)
+            .max { $0.width * $0.height < $1.width * $1.height }
+        out.dogShare = dogBox.map { Double($0.width * $0.height) } ?? 0
+        out.sharpness = sharpness(px, width: w, height: h, in: dogBox ?? CGRect(x: 0, y: 0, width: 1, height: 1))
 
         guard let observation = maskRequest.results?.first,
               !observation.allInstances.isEmpty,
@@ -176,6 +202,11 @@ nonisolated enum DogAppearanceAnalyzer {
         // A sliver of a subject isn't a dog read.
         guard masked >= 150, named >= 100 else { return Read(appearance: out, image: cg) }
         out.maskFound = true
+        // Not recognised as a dog, but something was cut out: count it for
+        // less, since it may be a person or a bowl.
+        if dogBox == nil {
+            out.dogShare = 0.5 * Double(masked * step * step) / Double(w * h)
+        }
         for (family, count) in familyCount {
             out.families[family] = Double(count) / Double(named)
             out.familyNames[family] = nameCount[family]?.max { $0.value < $1.value }?.key
@@ -326,8 +357,8 @@ nonisolated enum DogAppearanceAnalyzer {
 
     // MARK: - Pixels
 
-    /// Decoded at reading size, upright (EXIF orientation applied).
-    private static func decode(_ data: Data) -> CGImage? {
+    /// Decoded at the given size, upright (EXIF orientation applied).
+    static func decode(_ data: Data, maxSide: Int = maxSide) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -336,6 +367,27 @@ nonisolated enum DogAppearanceAnalyzer {
             kCGImageSourceShouldCacheImmediately: true
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// How much neighbouring pixels differ inside a Vision box (normalised,
+    /// origin bottom-left): the variance of a Laplacian. Blur flattens it.
+    private static func sharpness(_ px: [UInt8], width w: Int, height h: Int, in box: CGRect) -> Double {
+        let x0 = max(1, Int(box.minX * CGFloat(w))), x1 = min(w - 2, Int(box.maxX * CGFloat(w)))
+        let y0 = max(1, Int((1 - box.maxY) * CGFloat(h))), y1 = min(h - 2, Int((1 - box.minY) * CGFloat(h)))
+        guard x0 < x1, y0 < y1 else { return 0 }
+        func luma(_ x: Int, _ y: Int) -> Double {
+            let i = (y * w + x) * 4
+            return 0.299 * Double(px[i]) + 0.587 * Double(px[i + 1]) + 0.114 * Double(px[i + 2])
+        }
+        var sum = 0.0, squares = 0.0, n = 0.0
+        for y in stride(from: y0, through: y1, by: 2) {
+            for x in stride(from: x0, through: x1, by: 2) {
+                let v = 4 * luma(x, y) - luma(x - 1, y) - luma(x + 1, y) - luma(x, y - 1) - luma(x, y + 1)
+                sum += v; squares += v * v; n += 1
+            }
+        }
+        let mean = sum / n
+        return squares / n - mean * mean
     }
 
     /// RGBA8 pixels, row 0 at the top (the same orientation as Vision's mask).

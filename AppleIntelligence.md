@@ -2,6 +2,8 @@
 
 This file exists because the Foundation Models framework changed substantially at WWDC 2026 (iOS 27) — **after Claude's training cutoff (January 2026)**. A fresh session should not trust its own training-data memory of this framework's API shape without re-reading this file; the API surface below was verified against the actual installed SDK, not recalled from memory or copied uncritically from blog posts.
 
+> **Updated 2026-12-27 (CLAUDE.md decision #65):** the Poster Maker now sends photos to the on-device model (`Core/Detection/DogPhotoModelReader.swift`); Scout's Sniff is still text-only. Two things below are out of date: Xcode 27.1 is at `~/Downloads/Xcode.app` (no `Xcode-beta.app`), and the Simulator **does** run the model, photos included, when the Mac has Apple Intelligence on. Set `FOUNDATION_MODELS_AVAILABILITY_OVERRIDE` to `deviceNotEligible`, `appleIntelligenceNotEnabled` or `modelNotReady` in the app's environment to test without it.
+
 ## How this was verified (do this again if the SDK updates)
 
 Two sources, in order of trust:

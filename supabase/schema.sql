@@ -2,9 +2,10 @@
 --
 -- Mirrors the app's SwiftData models EXCEPT dog pictures, photo details,
 -- posters and Live Photo movies (lean backup, decision #51 — the free plan
--- has to hold ~50k monthly users for a year), which never leave the device (they stay local + in the user's own
--- iCloud/Photos). Medical-record attachments (vet PDFs, photos of documents)
--- DO upload, to the private `medical-records` Storage bucket.
+-- has to hold ~50k monthly users for a year), which stay local + in the user's
+-- own iCloud/Photos. The one exception is people who chose to share dog photos
+-- for training (v6, at the end). Medical-record attachments (vet PDFs, photos
+-- of documents) DO upload, to the private `medical-records` Storage bucket.
 --
 -- Every table is owned per-user via `user_id` and locked down with row-level
 -- security: a signed-in user can read and write only their own rows. Ids are
@@ -322,4 +323,134 @@ revoke all on function public.purge_inactive_backups() from public, anon, authen
 -- PAUSED until a real phone has synced with the current build. Re-enable:
 --   select cron.alter_job((select jobid from cron.job where jobname = 'purge-inactive-backups'), active := true);
 select cron.alter_job((select jobid from cron.job where jobname = 'purge-inactive-backups'), active := false);
+notify pgrst, 'reload schema';
+
+-- ═══════════════════════════════════════════════════════════════════════════
+-- v6 (2026-12-27): dog photos and descriptions people CHOSE to share, to train
+-- our own model later. Nothing lands here without a yes, and the database
+-- enforces that itself: no yes on file (from any of the person's devices), no
+-- upload. Turning it off, or deleting the account, deletes all of it. The app
+-- never sends names, phone numbers or places. Safe to re-run.
+--
+-- Storage is capped at 600 MB of the free plan's 1 GB, which medical files
+-- share. When it's full the app quietly stops sending.
+-- ═══════════════════════════════════════════════════════════════════════════
+
+-- The person's answer, stamped by the server. Written only through
+-- set_training_consent.
+create table if not exists public.training_consent (
+    user_id          uuid primary key references auth.users (id) on delete cascade,
+    enabled          boolean not null,
+    -- Which version of the question they saw (TrainingShare.wordingVersion).
+    wording_version  integer not null,
+    decided_at       timestamptz not null default now()
+);
+alter table public.training_consent enable row level security;
+
+-- One row per dog: its shared photos, the owner's words, the phone's guess.
+create table if not exists public.training_dogs (
+    user_id            uuid not null default auth.uid() references auth.users (id) on delete cascade,
+    dog_id             uuid not null,
+    -- [{"id", "path", "width", "height", "guess"}], at most 4.
+    photos             jsonb not null default '[]',
+    -- What the owner typed or corrected; null when they never did.
+    owner_description  text check (char_length(owner_description) <= 500),
+    -- '' when they removed a collar the phone had claimed.
+    owner_collar       text check (char_length(owner_collar) <= 100),
+    owner_breed        text check (char_length(owner_breed) <= 100),
+    -- What the phone came up with by itself, kept apart from the above.
+    guess              jsonb,
+    updated_at         timestamptz not null default now(),
+    primary key (user_id, dog_id),
+    check (jsonb_typeof(photos) = 'array' and jsonb_array_length(photos) <= 4)
+);
+alter table public.training_dogs enable row level security;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('training-photos', 'training-photos', false, 500000, array['image/jpeg'])
+on conflict (id) do update
+    set public = excluded.public, file_size_limit = excluded.file_size_limit,
+        allowed_mime_types = excluded.allowed_mime_types;
+
+-- 'unset' (never answered), 'off', 'full' (yes, but no space left) or 'open'.
+create or replace function public.training_share_state() returns text
+language sql stable security definer set search_path = '' as $$
+    select case
+        when c.enabled is null then 'unset'
+        when not c.enabled then 'off'
+        when (select coalesce(sum((o.metadata ->> 'size')::bigint), 0)
+              from storage.objects o where o.bucket_id = 'training-photos') >= 600000000 then 'full'
+        else 'open'
+    end
+    from (select (select t.enabled from public.training_consent t where t.user_id = auth.uid()) as enabled) c
+$$;
+revoke all on function public.training_share_state() from public, anon;
+grant execute on function public.training_share_state() to authenticated;
+
+create or replace function public.set_training_consent(is_on boolean, wording integer) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+    if auth.uid() is null then raise exception 'not signed in'; end if;
+    insert into public.training_consent (user_id, enabled, wording_version)
+    values (auth.uid(), is_on, wording)
+    on conflict (user_id) do update
+        set enabled = excluded.enabled, wording_version = excluded.wording_version, decided_at = now();
+end $$;
+revoke all on function public.set_training_consent(boolean, integer) from public, anon;
+grant execute on function public.set_training_consent(boolean, integer) to authenticated;
+
+-- Seeing and deleting your own is always allowed; adding needs a yes.
+drop policy if exists "see own training dogs" on public.training_dogs;
+create policy "see own training dogs" on public.training_dogs
+    for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "delete own training dogs" on public.training_dogs;
+create policy "delete own training dogs" on public.training_dogs
+    for delete to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "add own training dogs" on public.training_dogs;
+create policy "add own training dogs" on public.training_dogs
+    for insert to authenticated
+    with check (user_id = (select auth.uid()) and (select public.training_share_state()) in ('open', 'full'));
+drop policy if exists "change own training dogs" on public.training_dogs;
+create policy "change own training dogs" on public.training_dogs
+    for update to authenticated using (user_id = (select auth.uid()))
+    with check (user_id = (select auth.uid()) and (select public.training_share_state()) in ('open', 'full'));
+
+-- Files live under "<user_id>/<photo_id>.jpg".
+drop policy if exists "see own training photos" on storage.objects;
+create policy "see own training photos" on storage.objects
+    for select to authenticated
+    using (bucket_id = 'training-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "delete own training photos" on storage.objects;
+create policy "delete own training photos" on storage.objects
+    for delete to authenticated
+    using (bucket_id = 'training-photos' and (storage.foldername(name))[1] = (select auth.uid())::text);
+drop policy if exists "add own training photos" on storage.objects;
+create policy "add own training photos" on storage.objects
+    for insert to authenticated
+    with check (bucket_id = 'training-photos' and (storage.foldername(name))[1] = (select auth.uid())::text
+                and (select public.training_share_state()) = 'open');
+drop policy if exists "replace own training photos" on storage.objects;
+create policy "replace own training photos" on storage.objects
+    for update to authenticated
+    using (bucket_id = 'training-photos' and (storage.foldername(name))[1] = (select auth.uid())::text)
+    with check (bucket_id = 'training-photos' and (storage.foldername(name))[1] = (select auth.uid())::text
+                and (select public.training_share_state()) = 'open');
+
+-- Account deletion now refuses to run while shared photos are still in
+-- Storage: once the account is gone, nobody could tell whose they were or
+-- delete them. The app removes the files first.
+create or replace function public.delete_my_account() returns void
+language plpgsql security definer set search_path = public, auth as $$
+declare uid uuid := auth.uid();
+begin
+    if uid is null then raise exception 'not signed in'; end if;
+    if exists (select 1 from storage.objects o
+               where o.bucket_id = 'training-photos' and (storage.foldername(o.name))[1] = uid::text) then
+        raise exception 'shared photos not deleted yet';
+    end if;
+    delete from auth.users where id = uid;
+end $$;
+revoke all on function public.delete_my_account() from public, anon;
+grant execute on function public.delete_my_account() to authenticated;
+
 notify pgrst, 'reload schema';

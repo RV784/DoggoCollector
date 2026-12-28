@@ -20,6 +20,9 @@ struct SettingsView: View {
     @State private var showEditUsername = false
     @State private var editedUsername = ""
     @State private var showDeleteConfirmation = false
+    @State private var isDeletingAccount = false
+    @State private var showDeleteFailed = false
+    @State private var showTrainingConsent = false
     @AppStorage(NeighborhoodPublisher.consentKey) private var neighborhoodShare = false
     @AppStorage(NeighborhoodPublisher.consentSeenKey) private var hasSeenNeighborhoodConsent = false
 
@@ -56,6 +59,12 @@ struct SettingsView: View {
             } message: {
                 Text("This permanently deletes your pack and profile from this device and removes your account's backup. This can't be undone.")
             }
+            .alert("Couldn't delete your account", isPresented: $showDeleteFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Your account and pack are still here. Check your connection and try again.")
+            }
+            .sheet(isPresented: $showTrainingConsent) { TrainingConsentSheet() }
             .task {
                 notificationStatus = await MedicationReminder.authorizationStatus()
             }
@@ -93,7 +102,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Account")
                 } footer: {
-                    Text("Your pack's details, care logs and medical records are backed up to your account. Dog photos stay on your devices and in your Photos library.")
+                    Text(accountFooter)
                 }
             }
 
@@ -123,6 +132,9 @@ struct SettingsView: View {
                         .font(DoggoTextStyle.caption)
                         .foregroundStyle(DoggoColor.inkMuted)
                 }
+                if TrainingShare.isAvailable && authProvider.isSignedIn {
+                    trainingShareRow
+                }
             }
 
             if AppConfig.showsDeveloperTools {
@@ -150,9 +162,40 @@ struct SettingsView: View {
                 Button(role: .destructive) {
                     showDeleteConfirmation = true
                 } label: {
-                    Label("Delete account", systemImage: "trash.fill")
+                    HStack {
+                        Label("Delete account", systemImage: "trash.fill")
+                        if isDeletingAccount {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
                 }
+                .disabled(isDeletingAccount)
             }
+        }
+    }
+
+    private var accountFooter: String {
+        let backup = "Your pack's details, care logs and medical records are backed up to your account."
+        return TrainingShare.isAvailable
+            ? backup + " Dog photos stay on your devices and in your Photos library, apart from the ones you choose to share under Help Scout learn."
+            : backup + " Dog photos stay on your devices and in your Photos library."
+    }
+
+    /// On asks the full question first (TrainingConsentSheet) and only a yes
+    /// there turns it on. Off deletes what was shared.
+    private var trainingShareRow: some View {
+        VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
+            Toggle(isOn: Binding(get: { TrainingShare.shared.isOn }, set: { on in
+                if on { showTrainingConsent = true } else { Task { await TrainingShare.shared.turnOff() } }
+            })) {
+                Label("Help Scout learn", systemImage: "sparkles")
+            }
+            Text(TrainingShare.shared.isDeletionPending
+                 ? "Deleting the photos you shared. If you're offline, this finishes when you're back online."
+                 : "Share up to 4 photos of each dog, and how you describe it, to improve how the app describes dogs. Turning this off deletes what you shared.")
+                .font(DoggoTextStyle.caption)
+                .foregroundStyle(DoggoColor.inkMuted)
         }
     }
 
@@ -251,30 +294,32 @@ struct SettingsView: View {
         }
     }
 
+    /// The server first: it needs the session, and if it can't be reached
+    /// nothing is deleted here either, so there's something to try again with.
     private func deleteAccount() {
-        EventTracker.track("account_deleted", [:])
-        // Cancel every dog's reminders before the cascade-delete — without
-        // this, stray "Time for {name}'s {drug}" notifications could still
-        // fire for dogs that no longer exist until the next CollectionView
-        // sweep happens to run.
-        let allCatches = (try? modelContext.fetch(FetchDescriptor<CaughtDog>())) ?? []
-        for dog in allCatches {
-            MedicationReminder.cancelAll(for: dog)
-        }
-        // Deleting the account also withdraws this person's public
-        // neighborhood-map records — fire-and-forget; the dismiss doesn't
-        // wait on the network.
+        isDeletingAccount = true
         let accountID = authProvider.accountID
-        Task { await NeighborhoodPublisher.withdrawAll(accountID: accountID) }
-        neighborhoodShare = false
-        try? modelContext.delete(model: CaughtDog.self)
-        try? modelContext.delete(model: UserProfile.self)
-        // Remove the backup before the session goes away (the delete needs
-        // it), then sign out and forget the local identity.
         Task {
-            await sync.deleteAllRemoteData()
+            // Also withdraws this person's public neighborhood-map records;
+            // nothing waits on that one.
+            Task { await NeighborhoodPublisher.withdrawAll(accountID: accountID) }
+            guard await sync.deleteAllRemoteData() else {
+                isDeletingAccount = false
+                showDeleteFailed = true
+                return
+            }
+            neighborhoodShare = false
+            // Cancel every dog's reminders before the cascade-delete — without
+            // this, stray "Time for {name}'s {drug}" notifications could still
+            // fire for dogs that no longer exist until the next CollectionView
+            // sweep happens to run.
+            for dog in (try? modelContext.fetch(FetchDescriptor<CaughtDog>())) ?? [] {
+                MedicationReminder.cancelAll(for: dog)
+            }
+            try? modelContext.delete(model: CaughtDog.self)
+            try? modelContext.delete(model: UserProfile.self)
             authProvider.signOutAndForgetLocalIdentity()
+            dismiss()
         }
-        dismiss()
     }
 }

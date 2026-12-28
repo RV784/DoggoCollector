@@ -19,6 +19,8 @@ struct PosterEditView: View {
     let photos: [DogPhoto]
     let stage: PosterStage
     let dogName: String
+    /// The photos are still being read; what they show lands when it's done.
+    let isReadingPhotos: Bool
     var onShare: () -> Void
     var onClose: () -> Void
     var onPickHero: (UUID) -> Void
@@ -30,7 +32,7 @@ struct PosterEditView: View {
 
     @State private var askForDescription = false
 
-    enum EditSheet: Int, Identifiable { case details, colour, layout, addLine, hero; var id: Int { rawValue } }
+    enum EditSheet: Int, Identifiable { case details, colour, layout, addLine, hero, lookFor; var id: Int { rawValue } }
 
     private var model: PosterRenderModel { images.model(for: poster) }
 
@@ -54,15 +56,15 @@ struct PosterEditView: View {
             }
         }
         .alert("Add what to look for?", isPresented: $askForDescription) {
-            Button("Add description") { sheet = .details }
+            Button("Add description") { sheet = .lookFor }
             Button("Share anyway", role: .cancel) { onShare() }
         } message: {
             Text("Coat colour, markings, a collar — a description is what helps people spot \(poster.content.name.isEmpty ? "them" : poster.content.name).")
         }
     }
 
-    /// The app no longer guesses what a dog looks like, so a Missing poster's
-    /// LOOK FOR line starts blank. Ask once before it goes out empty.
+    /// When the photos don't agree on what the dog looks like, a Missing
+    /// poster's LOOK FOR line stays blank. Ask once before it goes out empty.
     private func requestShare() {
         let lookFor = poster.content.blockBottomText.trimmingCharacters(in: .whitespacesAndNewlines)
         if poster.purpose == .missing && lookFor.isEmpty {
@@ -129,13 +131,13 @@ struct PosterEditView: View {
             PosterToolColumn(
                 poster: poster, images: images, photos: photos, activeTool: $drumTool,
                 appeared: showChrome, onShare: requestShare,
-                onDetails: { sheet = .details }, onAddLine: { sheet = .addLine },
+                onDetails: { sheet = .details }, onLookFor: { sheet = .lookFor }, onAddLine: { sheet = .addLine },
                 onPickHero: onPickHero)
         case .split, .tabletop:
             PosterStudioPanel(
                 poster: poster, images: images, photos: photos, dogName: dogName,
                 appeared: showChrome, onShare: requestShare,
-                onDetails: { sheet = .details }, onAddLine: { sheet = .addLine },
+                onDetails: { sheet = .details }, onLookFor: { sheet = .lookFor }, onAddLine: { sheet = .addLine },
                 onPickHero: onPickHero)
         }
     }
@@ -146,6 +148,10 @@ struct PosterEditView: View {
         VStack(spacing: 11) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    if poster.purpose == .missing {
+                        Button { sheet = .lookFor } label: { toolLabel(lookForLabel) }
+                            .buttonStyle(.plain)
+                    }
                     ForEach(Array(tools.enumerated()), id: \.offset) { _, tool in
                         Button { if let s = tool.1 { sheet = s } } label: {
                             toolLabel(Text(tool.0))
@@ -191,6 +197,24 @@ struct PosterEditView: View {
         .padding(.bottom, 8)
     }
 
+    /// "Look for", with how many things from the photos are waiting for a yes.
+    private var lookForLabel: some View {
+        let waiting = poster.content.openSuggestions.count
+        return HStack(spacing: 6) {
+            Text("Look for")
+            if waiting > 0 {
+                Text("\(waiting)")
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .foregroundStyle(DoggoColor.ink)
+                    .contentTransition(.numericText(value: Double(waiting)))
+                    .frame(minWidth: 18, minHeight: 18)
+                    .background(DoggoColor.marigold, in: Circle())
+                    .accessibilityLabel("\(waiting) to check")
+            }
+        }
+        .animation(.snappy, value: waiting)
+    }
+
     /// A Liquid-Glass edit-bar pill (the bar floats over the poster's ground,
     /// so real `.glassEffect` renders correctly here — unlike the poster
     /// itself, which is rasterized for export).
@@ -208,10 +232,62 @@ struct PosterEditView: View {
     private func sheetContent(_ which: EditSheet) -> some View {
         switch which {
         case .details: PosterDetailsSheet(poster: poster)
+        case .lookFor: PosterLookForSheet(poster: poster, dogName: dogName, isReadingPhotos: isReadingPhotos)
         case .colour: PosterColourSheet(poster: poster)
         case .layout: PosterLayoutSheet(poster: poster, choices: images.layoutChoices)
         case .addLine: PosterAddLineSheet(poster: poster)
         case .hero: PosterHeroSheet(photos: photos, selectedID: poster.heroPhotoID) { onPickHero($0) }
+        }
+    }
+}
+
+// MARK: - Look-for sheet
+
+/// What the poster asks people to look for: the line the photos gave, the
+/// owner's to change, and what the photos might also show.
+private struct PosterLookForSheet: View {
+    @Bindable var poster: Poster
+    let dogName: String
+    let isReadingPhotos: Bool
+
+    private var explanation: String {
+        if isReadingPhotos { return "Still looking at the photos. What they show will appear here." }
+        if let reading = poster.content.reading, !(reading.line.isEmpty && reading.suggestions.isEmpty) {
+            return "Read from the photos. Please check it: you know \(dogName) best."
+        }
+        return "The photos didn\u{2019}t tell us enough. Add coat colour, ears, markings, a collar."
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("What to look for").font(PosterFont.baloo(22)).foregroundStyle(DoggoColor.ink)
+                    Text(explanation)
+                        .font(DoggoTextStyle.caption).foregroundStyle(DoggoColor.inkMuted)
+                        .contentTransition(.interpolate)
+                        .animation(.snappy, value: explanation)
+                }
+                field("Description", prompt: "e.g. Tan & white coat, ears up", \.blockBottomText)
+                PosterSuggestionChips(poster: poster)
+                field("Collar", prompt: "e.g. red collar, or no collar", \.blockBottomChip)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(24)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(DoggoColor.cream.ignoresSafeArea())
+    }
+
+    private func field(_ title: String, prompt: String, _ keyPath: WritableKeyPath<PosterContent, String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(PosterFont.nunito(10.5)).tracking(1.8).foregroundStyle(DoggoColor.inkMuted)
+            TextField(prompt, text: poster.binding(keyPath), axis: .vertical)
+                .font(DoggoTextStyle.bodyRegular)
+                .padding(12)
+                .background(DoggoColor.cardWhite, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(DoggoColor.inputBorder, lineWidth: 1.5) }
         }
     }
 }

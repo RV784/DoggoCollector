@@ -6,7 +6,9 @@
 //  logs, medications and medical records (+ their files, to the private
 //  `medical-records` bucket), and the profile row. Never dog pictures, photo
 //  details, posters or Live Photo movies — those stay on-device, in the
-//  user's iCloud via CloudKit, and in their Photos library.
+//  user's iCloud via CloudKit, and in their Photos library. (People can choose
+//  to share some dog photos for training; that's TrainingShare, which only
+//  borrows this file's weekly moment.)
 //
 //  Lean because the free plan has to carry ~50k monthly users for a year
 //  (decision #51): 500 MB of database for everyone who ever signs up, and
@@ -83,12 +85,17 @@ final class SupabaseSync {
     func syncIfDue() async {
         guard let userID = auth?.userID else { return }
         let last = UserDefaults.standard.object(forKey: lastSyncKey(for: userID)) as? Date ?? .distantPast
-        guard Date().timeIntervalSince(last) > Self.minimumInterval else { return }
-        await syncNow()
+        if Date().timeIntervalSince(last) > Self.minimumInterval { await backUp() }
+        await TrainingShare.shared.runIfDue()
     }
 
     /// Always runs — sign-in, the Settings "Backup" row, before deleting.
     func syncNow() async {
+        await backUp()
+        await TrainingShare.shared.run()
+    }
+
+    private func backUp() async {
         guard let client = SupabaseService.client,
               let context = container?.mainContext,
               let userID = auth?.userID,
@@ -134,23 +141,32 @@ final class SupabaseSync {
         saveHashes(hashes, for: userID)
     }
 
-    /// Account deletion: removes everything this user ever uploaded.
-    func deleteAllRemoteData() async {
-        guard let client = SupabaseService.client, let userID = auth?.userID else { return }
-        // Storage files first (they can't be deleted from SQL), then the
-        // account itself, which cascades to every table.
-        let folder = userID.uuidString.lowercased()
-        if let files = try? await client.storage.from(SupabaseConfig.medicalBucket).list(path: folder) {
-            let paths = files.map { "\(folder)/\($0.name)" }
-            if !paths.isEmpty {
-                _ = try? await client.storage.from(SupabaseConfig.medicalBucket).remove(paths: paths)
-            }
+    /// Account deletion: removes everything this user ever uploaded. False when
+    /// the server still has the account; then nothing on the phone should be
+    /// deleted either.
+    func deleteAllRemoteData() async -> Bool {
+        guard let client = SupabaseService.client, let userID = auth?.userID else { return true }
+        // A backup still running could put files back after they're deleted.
+        while isSyncing { try? await Task.sleep(for: .milliseconds(200)) }
+        isSyncing = true
+        defer { isSyncing = false }
+        do {
+            // Storage files first: they can't be deleted from SQL, and once
+            // the account is gone nobody could find them again.
+            try await TrainingShare.shared.deleteEverything(client: client, userID: userID)
+            forgetUploadedFiles(for: userID)
+            try await SupabaseService.deleteAllFiles(in: SupabaseConfig.medicalBucket, of: userID, client: client)
+            // Then the account itself, which cascades to every table. See
+            // delete_my_account() in supabase/schema.sql.
+            try await client.rpc("delete_my_account").execute()
+        } catch {
+            return false
         }
         UserDefaults.standard.removeObject(forKey: hashesKey(for: userID))
         UserDefaults.standard.removeObject(forKey: lastSyncKey(for: userID))
-        // See delete_my_account() in supabase/schema.sql.
-        _ = try? await client.rpc("delete_my_account").execute()
+        EventTracker.track("account_deleted", [:])
         EventTracker.shared.reset()
+        return true
     }
 
     // MARK: - Profile
@@ -325,6 +341,13 @@ final class SupabaseSync {
 
     private func saveHashes(_ hashes: [String: String], for userID: UUID) {
         UserDefaults.standard.set(hashes, forKey: hashesKey(for: userID))
+    }
+
+    /// Before deleting files. If the deletion stops halfway, the next backup
+    /// sends everything again instead of trusting files that may be gone.
+    private func forgetUploadedFiles(for userID: UUID) {
+        saveHashes(loadHashes(for: userID).filter { !$0.key.hasPrefix("file/") }, for: userID)
+        UserDefaults.standard.removeObject(forKey: lastSyncKey(for: userID))
     }
 }
 

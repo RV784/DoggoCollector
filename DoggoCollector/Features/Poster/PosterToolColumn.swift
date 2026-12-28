@@ -7,7 +7,7 @@
 //  takes the full height; this column sits beside it on the trailing edge:
 //
 //      Colour · Layout · Photo     ← each turns the column into a crown drum
-//      Details · Line · Number
+//      Look for · Details · Line · Number   (Look for: Missing only)
 //      Share
 //
 //  ✕ isn't here: it's a real toolbar item, so iPhone Duo puts it at the top
@@ -51,6 +51,7 @@ struct PosterToolColumn: View {
     var appeared: Bool
     var onShare: () -> Void
     var onDetails: () -> Void
+    var onLookFor: () -> Void
     var onAddLine: () -> Void
     var onPickHero: (UUID) -> Void
 
@@ -118,6 +119,18 @@ struct PosterToolColumn: View {
                     withAnimation(Self.swap) { activeTool = tool }
                 }
                 .modifier(Cascade(shown: appeared, index: i + 1))
+            }
+            if poster.purpose == .missing {
+                toolButton("eye.fill", label: "Look for", labeled: labeled, action: onLookFor)
+                    .overlay(alignment: .topTrailing) {
+                        // Something from the photos is waiting for a yes.
+                        if !poster.content.openSuggestions.isEmpty {
+                            Circle().fill(DoggoColor.marigold).frame(width: 11, height: 11)
+                                .overlay { Circle().stroke(.white, lineWidth: 1.5) }
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .modifier(Cascade(shown: appeared, index: 3))
             }
             toolButton("character.cursor.ibeam", label: "Details", labeled: labeled, action: onDetails)
                 .modifier(Cascade(shown: appeared, index: 4))
