@@ -2,7 +2,7 @@
 //  FoundationModelsInsightProvider.swift
 //  DoggoCollector
 //
-//  Real "Scout's Sniff" data source — Apple Intelligence via the iOS 27
+//  The "About" panel's real data source — Apple Intelligence via the iOS 27
 //  Foundation Models framework. See AppleIntelligence.md at the project root
 //  for the full API reference this was built against (verified directly off
 //  the installed SDK, since this framework changed substantially at
@@ -67,7 +67,7 @@ struct FoundationModelsInsightProvider: DogInsightProviding {
     private static let hasPrivateCloudComputeEntitlement = false
 
     private static let instructions = """
-        You are Scout, a warm and encouraging companion in a dog-collecting app. Someone just met a real \
+        You are a warm and encouraging companion in a dog-collecting app. Someone just met a real \
         dog — often a mixed-breed street or community dog — and already knows (or has a good guess at) \
         its breed. Help them understand this kind of dog a little better: a plausible age bracket, a \
         few friendly care tips, and one fun fact. Never give medical or legal advice. Keep everything \

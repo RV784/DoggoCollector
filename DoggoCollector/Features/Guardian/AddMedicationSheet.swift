@@ -3,7 +3,7 @@
 //  DoggoCollector
 //
 //  Track a medication (and, via `editing`, correct or end one). A first-ever
-//  save chains to a Scout-framed notification permission ask as a second
+//  save chains to a notification permission ask as a second
 //  step of the same sheet, rather than a separate sheet-from-sheet — see
 //  GuardianDossierView's pendingClinicPicker for why that dance is avoided
 //  here. `dosage` is always free text, never suggested — the one hard
@@ -214,10 +214,9 @@ struct AddMedicationSheet: View {
     private var notifAskStep: some View {
         VStack(spacing: DoggoSpacing.xl) {
             Spacer()
-            ScoutMascot(expression: .idle, size: 100)
-                .floatingIdle()
+            SymbolTile(name: "bell.fill")
             VStack(spacing: DoggoSpacing.sm) {
-                Text("Let Scout remind you?")
+                Text("Want a reminder?")
                     .font(DoggoTextStyle.displayMedium)
                     .foregroundStyle(DoggoColor.ink)
                 Text("A gentle nudge every \(frequencyHours) hours for \(drugName) — only for meds you track, nothing else.")
@@ -296,7 +295,7 @@ struct AddMedicationSheet: View {
 
             if isAuthorized {
                 MedicationReminder.reanchor(schedule, dogName: dog.name)
-                finish(toast: "Scout will remind you \u{2713}")
+                finish(toast: "We\u{2019}ll remind you \u{2713}")
             } else if !hasSeenMedNotifAsk {
                 hasSeenMedNotifAsk = true
                 withAnimation { step = .notifAsk }
@@ -316,7 +315,7 @@ struct AddMedicationSheet: View {
             if granted {
                 MedicationReminder.schedule(for: savedSchedule, dogName: dog.name)
             }
-            finish(toast: granted ? "Scout will remind you \u{2713}" : "\(savedSchedule.drugName) tracked \u{2713}")
+            finish(toast: granted ? "We\u{2019}ll remind you \u{2713}" : "\(savedSchedule.drugName) tracked \u{2713}")
         }
     }
 

@@ -42,7 +42,7 @@ struct DogAppearanceSummary: Equatable {
         [coat, ears].compactMap { $0 }.joined(separator: ", ").capitalizedFirstOnly
     }
 
-    /// What Scout ticks off in the ceremony. A suggestion is still a question.
+    /// What the ceremony ticks off. A suggestion is still a question.
     var readings: [String] {
         let known = [coat, ears, collar, size, coatLength].compactMap { $0 }
         return Array((known + suggestions.map { $0 + "?" }).prefix(5)).map(\.capitalizedFirstOnly)

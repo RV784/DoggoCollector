@@ -25,7 +25,7 @@ struct HandoverAcceptSheet: View {
 
     var body: some View {
         VStack(spacing: DoggoSpacing.xl) {
-            ScoutMascot(expression: acceptedDogName != nil ? .happy : .idle, size: 120)
+            SymbolTile(name: acceptedDogName != nil ? "heart.fill" : "envelope.open.fill", tone: acceptedDogName != nil ? .pink : .marigold, size: 96)
 
             if let acceptedDogName {
                 Text("\(acceptedDogName) is now in your Pack")

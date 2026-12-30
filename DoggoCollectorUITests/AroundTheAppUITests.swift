@@ -120,5 +120,12 @@ final class AroundTheAppUITests: AppTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["Welcome. Get started"].waitForExistence(timeout: 20), "The old account came back")
+
+        // A new account opens straight onto its empty pack.
+        signUp(as: "meera")
+        XCTAssertTrue(app.staticTexts["Your pack starts here"].waitForExistence(timeout: 10))
+        waitUntilTappable(app.buttons["Catch a doggo"], timeout: 10)
+        shot("new empty pack")
+        XCTAssertTrue(text(containing: "MEERA").exists)
     }
 }

@@ -231,11 +231,11 @@ struct MapView: View {
             Button {
                 Task { await loadCommunityStats() }
             } label: {
-                captionPill("Scout couldn't fetch the neighborhood — tap to retry")
+                captionPill("Couldn't load the neighborhood. Tap to try again")
             }
             .buttonStyle(.plain)
         } else if communityStats == nil {
-            captionPill("Scout's sniffing out the neighborhood\u{2026}")
+            captionPill("Loading the neighborhood\u{2026}")
         } else if communityStats?.isEmpty == true {
             captionPill("No dogs looked after around here yet — be the first")
         } else {
@@ -259,7 +259,7 @@ struct MapView: View {
     private var consentCard: some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.md) {
             HStack(alignment: .top, spacing: DoggoSpacing.sm) {
-                ScoutMascot(expression: .idle, size: 44)
+                SymbolTile(name: "map.fill", tone: .lavender, size: 44)
                 Text("Show your pack on the neighborhood map? Others will see your name and totals by neighborhood — never exact spots. You can change this anytime in Settings.")
                     .font(DoggoTextStyle.caption)
                     .foregroundStyle(DoggoColor.ink)

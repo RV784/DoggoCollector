@@ -329,7 +329,7 @@ struct CameraView: View {
     /// did nothing.
     private var deniedMessage: some View {
         VStack(spacing: DoggoSpacing.md) {
-            Text("Scout can\u{2019}t see. Turn on the camera for MyDoggos in Settings.")
+            Text("The camera is off. Turn it on for MyDoggos in Settings.")
                 .font(DoggoTextStyle.bodySemibold)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
@@ -344,7 +344,7 @@ struct CameraView: View {
 
     private var safetyTipCard: some View {
         HStack(alignment: .top, spacing: DoggoSpacing.sm) {
-            ScoutMascot(expression: .idle, size: 36)
+            SymbolTile(name: "hand.raised.fill", size: 36)
             VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
                 Text("Don't corner a dog or rush up — let them come to you. And earn a mama dog's trust before saying hi to her pups.")
                     .font(DoggoTextStyle.caption)

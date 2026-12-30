@@ -46,7 +46,7 @@ struct AmbientBackgroundShapes: View {
         // appears mid-flight during the camera → celebration
         // matchedGeometryEffect morph, and kicking off a repeatForever
         // animation synchronously in that same commit risks merging into
-        // the active transition (see CatchCelebrationView's Scout bounce,
+        // the active transition (CatchCelebrationView's old mascot bounce,
         // same underlying concern). A short delay lets the 0.4s morph
         // spring fully settle first.
         .task {

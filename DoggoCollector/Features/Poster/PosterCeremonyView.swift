@@ -39,7 +39,7 @@ struct PosterCeremonyView: View {
     /// For the side panel's running commentary (split and tabletop poses).
     var dogName: String = ""
     var photoCount: Int = 0
-    /// What Scout reads off the photos, ticked off as the ring orbits.
+    /// What's read off the photos, ticked off as the ring orbits.
     var readings: [String] = []
     var reduceMotion: Bool
     var onFinished: () -> Void
@@ -90,7 +90,7 @@ struct PosterCeremonyView: View {
                     .placed(in: stage.posterRect)
             }
 
-            // Beside the card, what's happening: Scout reading the photos.
+            // Beside the card, what's being read off the photos.
             if stage.mode == .split || stage.mode == .tabletop {
                 PosterReadingList(dogName: dogName, photoCount: photoCount, readings: readings,
                                   readCount: readCount, building: building, ready: ready, onLight: bgGround)
@@ -98,7 +98,7 @@ struct PosterCeremonyView: View {
                     .placed(in: stage.controlsRect)
             }
 
-            // A phone has no side panel: one line of what Scout's spotting,
+            // A phone has no side panel: one line of what's been spotted,
             // over the dark stage while the photos orbit.
             if stage.mode == .phone, !readings.isEmpty {
                 PosterPhoneReading(readings: readings, readCount: readCount)
@@ -281,7 +281,7 @@ struct PosterCeremonyView: View {
         await sleep(0.50)                                                    // 0.55 flight settled
         if !reduceMotion { withAnimation(.easeInOut(duration: 1.35)) { orbitAngle = 1.7 } }
         withAnimation(.easeOut(duration: 0.35)) { listIn = true }
-        // Scout reads the photos while they orbit — one tick per trait,
+        // The photos are read while they orbit — one tick per trait,
         // spread across the orbit (1.35s).
         let step = 1.35 / Double(max(readings.count, 1) + 1)
         for _ in readings {
@@ -351,7 +351,7 @@ struct PosterCeremonyView: View {
     struct FlashFrame { var scale: CGFloat; var opacity: Double }
 }
 
-/// The phone's one-line version of the reading list: the latest thing Scout
+/// The phone's one-line version of the reading list: the latest thing
 /// spotted, replacing the last as each one ticks.
 private struct PosterPhoneReading: View {
     let readings: [String]
@@ -367,7 +367,7 @@ private struct PosterPhoneReading: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(DoggoColor.marigold)
                 .contentTransition(.symbolEffect(.replace))
-            Text("SCOUT SPOTTED")
+            Text("SPOTTED")
                 .font(PosterFont.nunito(10, weight: .extraBold)).tracking(1.4)
                 .foregroundStyle(Color(hex: 0x8E7D64))
             Text(current)
@@ -383,7 +383,7 @@ private struct PosterPhoneReading: View {
     }
 }
 
-/// The split and tabletop poses' side panel during the ceremony: Scout reading
+/// The split and tabletop poses' side panel during the ceremony: reading
 /// the dog's photos, ticking off each trait it finds, then building the
 /// poster. Cream on the dark stage, ink once the colour floods in.
 private struct PosterReadingList: View {
@@ -402,7 +402,7 @@ private struct PosterReadingList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
-            Text("SCOUT IS READING")
+            Text("LOOKING AT")
                 .font(PosterFont.nunito(10.5)).tracking(1.8)
                 .foregroundStyle(muted)
             Text(photoCount > 0 ? "\(dogName)\u{2019}s \(photoCount) photos" : "\(dogName)\u{2019}s photos")

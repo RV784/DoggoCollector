@@ -145,7 +145,7 @@ struct ShareView: View {
     private var metadataBlock: some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.md) {
             HStack {
-                Text("@\(authProvider.currentUsername ?? "scout")")
+                Text("@\(authProvider.currentUsername ?? "friend")")
                     .font(DoggoTextStyle.caption)
                     .foregroundStyle(.white)
                     .padding(.horizontal, DoggoSpacing.md)

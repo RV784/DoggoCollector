@@ -128,7 +128,7 @@ struct TodaysCareView: View {
 
     private var allDoneBanner: some View {
         VStack(spacing: DoggoSpacing.sm) {
-            ScoutMascot(expression: .happy, size: 90)
+            SymbolTile(name: "checkmark.seal.fill", tone: .sage)
             Text("Everyone's taken care of today")
                 .font(DoggoTextStyle.headline)
                 .foregroundStyle(DoggoColor.ink)
@@ -143,8 +143,7 @@ struct TodaysCareView: View {
 
     private var emptyState: some View {
         VStack(spacing: DoggoSpacing.md) {
-            ScoutMascot(expression: .idle, size: 100)
-                .floatingIdle()
+            SymbolTile(name: "pills.fill", tone: .lavender)
             VStack(spacing: DoggoSpacing.xs) {
                 Text("Nothing scheduled yet")
                     .font(DoggoTextStyle.headline)

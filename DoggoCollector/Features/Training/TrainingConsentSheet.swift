@@ -17,10 +17,10 @@ struct TrainingConsentSheet: View {
     var body: some View {
         ScrollView {
             VStack(spacing: DoggoSpacing.lg) {
-                ScoutMascot(expression: .curious, size: 88)
+                SymbolTile(name: "sparkles")
 
                 VStack(spacing: DoggoSpacing.sm) {
-                    Text("Help Scout learn?")
+                    Text("Help improve MyDoggos?")
                         .font(DoggoTextStyle.displayMedium)
                         .foregroundStyle(DoggoColor.ink)
                     Text("Share your dog photos to improve how the app describes dogs.")

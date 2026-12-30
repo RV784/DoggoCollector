@@ -47,7 +47,7 @@ struct PosterTraitSet: Equatable {
     var reading = PosterReading()
     /// Approx age in months, for the Adopt corner badge. nil = unknown.
     var ageMonths: Int? = nil
-    /// What Scout found in the photos, ticked off during the ceremony.
+    /// What was found in the photos, ticked off during the ceremony.
     var readings: [String] = []
 }
 

@@ -18,7 +18,7 @@ struct ProfileView: View {
             LivingBackground()
 
             VStack(spacing: DoggoSpacing.xl) {
-                ScoutMascot(expression: .idle, size: 100)
+                PackPicture(name: authProvider.currentUsername, size: 112)
 
                 Text(authProvider.currentUsername ?? "friend")
                     .font(DoggoTextStyle.displayMedium)

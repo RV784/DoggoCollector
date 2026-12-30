@@ -7,7 +7,7 @@
 //  glass controls at each edge.
 //
 //  Replaces CardDetailView as the destination for a tapped dog. CardDetailView
-//  itself is retained untouched in the codebase — Scout's Sniff and the
+//  itself is retained untouched in the codebase — its About panel and the
 //  insight panel get repurposed from it later.
 //
 //  Two morphs live here, deliberately on separate namespaces so they can

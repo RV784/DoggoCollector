@@ -31,7 +31,7 @@ enum MedicationReminder {
 
         let content = UNMutableNotificationContent()
         content.title = "Time for \(dogName)'s \(schedule.drugName)"
-        content.body = "\(schedule.dosage) — every \(schedule.frequencyHours) hours. Scout's on it with you."
+        content.body = "\(schedule.dosage) — every \(schedule.frequencyHours) hours."
         content.sound = .default
 
         let interval = TimeInterval(schedule.frequencyHours) * 3600

@@ -21,17 +21,14 @@ struct SignInButtons: View {
     @Environment(AccountAuthProvider.self) private var authProvider
 
     var body: some View {
-        // Tinted Liquid Glass buttons rather than the stock white ones, at the
-        // user's request. ⚠️ Branding: Apple's HIG only sanctions black /
-        // white / white-outline Sign in with Apple buttons, and Google asks
-        // for a neutral button — the dark-tinted glass is the closest match
-        // to Apple's black style, but App Review could still flag it. To go
-        // back, restore `SignInWithAppleButton(.continue) { … }` with
-        // `.signInWithAppleButtonStyle(.white)` (see git history).
+        // Black for Apple and white for Google, as their branding rules ask,
+        // but on glass (the user's choice) rather than their stock buttons. If
+        // App Review objects, `SignInWithAppleButton(.continue) { … }` with
+        // `.signInWithAppleButtonStyle(.black)` is the stock one.
         VStack(spacing: spacing) {
         GlassEffectContainer(spacing: spacing) {
             VStack(spacing: spacing) {
-                glassButton(tint: .black.opacity(0.55), label: {
+                glassButton(tint: .black.opacity(0.9), text: .white, label: {
                     Image(systemName: "apple.logo")
                         .font(.system(size: 19, weight: .semibold))
                     Text("Continue with Apple")
@@ -39,7 +36,7 @@ struct SignInButtons: View {
                     try await authProvider.signInWithApple()
                 }
 
-                glassButton(tint: .white.opacity(0.22), label: {
+                glassButton(tint: .white.opacity(0.95), text: DoggoColor.ink, label: {
                     Text("G")
                         .font(.system(size: 20, weight: .bold, design: .rounded))
                     Text("Continue with Google")
@@ -52,7 +49,7 @@ struct SignInButtons: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(DoggoTextStyle.caption)
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(DoggoColor.logInjuryFg)
                     .multilineTextAlignment(.center)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -63,14 +60,14 @@ struct SignInButtons: View {
         .disabled(authProvider.isSigningIn)
         .opacity(authProvider.isSigningIn ? 0.5 : 1)
         .overlay {
-            if authProvider.isSigningIn { ProgressView().tint(.white) }
+            if authProvider.isSigningIn { ProgressView().tint(DoggoColor.ink) }
         }
     }
 
     static let errorLineHeight: CGFloat = 20
 
     private func glassButton<Label: View>(
-        tint: Color,
+        tint: Color, text: Color,
         @ViewBuilder label: () -> Label,
         action: @escaping () async throws -> Void
     ) -> some View {
@@ -79,9 +76,12 @@ struct SignInButtons: View {
         } label: {
             HStack(spacing: DoggoSpacing.sm) { label() }
                 .font(DoggoTextStyle.bodySemibold)
-                .foregroundStyle(.white)
+                .foregroundStyle(text)
                 .frame(maxWidth: .infinity)
                 .frame(height: buttonHeight)
+                // Or the white one is lost on the white panel. Drawn on the
+                // label: over the glass, the container hides it.
+                .overlay { Capsule().strokeBorder(DoggoColor.ink.opacity(0.16), lineWidth: 1.5) }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

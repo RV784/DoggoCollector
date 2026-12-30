@@ -92,7 +92,7 @@ struct ShelterPassView: View {
 
     private func prepare() {
         guard model == nil else { return }
-        let username = authProvider.currentUsername ?? "scout"
+        let username = authProvider.currentUsername ?? "friend"
         // No age: the app only ever guessed one from the breed's name, or at
         // random, which has no place on something a vet will read.
         model = ShelterPassModel.make(dog: dog, username: username)

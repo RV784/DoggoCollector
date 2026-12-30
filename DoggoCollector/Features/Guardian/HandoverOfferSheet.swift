@@ -25,7 +25,7 @@ struct HandoverOfferSheet: View {
 
     var body: some View {
         VStack(spacing: DoggoSpacing.xl) {
-            ScoutMascot(expression: .idle, size: 100)
+            DogPicture(dog: dog, size: 96)
 
             VStack(spacing: DoggoSpacing.sm) {
                 Text("Hand over \(dog.name)'s guardianship")

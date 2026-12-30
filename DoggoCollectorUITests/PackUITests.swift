@@ -35,6 +35,13 @@ final class CatchUITests: AppTestCase {
         openCamera()
         takeBurst(2)
         let pepper = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Pepper' AND NOT label CONTAINS 'Looks like'")).firstMatch
+        XCTAssertTrue(pepper.waitForExistence(timeout: 10))
+        // With a big pack the dog may be further along the row.
+        let row = app.staticTexts["Who's this?"].coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 300, dy: 60))
+        for _ in 0..<8 where pepper.frame.maxX > app.frame.width {
+            row.press(forDuration: 0.05, thenDragTo: row.withOffset(CGVector(dx: -250, dy: 0)))
+            sleep(1)
+        }
         waitUntilTappable(pepper)
         pepper.tap()
         let add = app.buttons["Add 2 photos to Pepper"]

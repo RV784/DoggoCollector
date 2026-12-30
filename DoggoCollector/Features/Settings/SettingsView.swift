@@ -107,10 +107,7 @@ struct SettingsView: View {
                 showEditUsername = true
             } label: {
                 HStack(spacing: DoggoSpacing.lg) {
-                    ScoutMascot(expression: .happy, size: 46)
-                        .frame(width: 68, height: 68)
-                        .background(DoggoColor.logFedBg, in: Circle())
-                        .accessibilityHidden(true)
+                    PackPicture(name: authProvider.currentUsername, size: 68)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(authProvider.currentUsername ?? "friend")
                             .font(DoggoTextStyle.headline)
@@ -200,7 +197,7 @@ struct SettingsView: View {
     private var backupFooter: String {
         let backup = "Keeps your dogs\u{2019} details, care logs and medical records safe in your account."
         return TrainingShare.isAvailable
-            ? backup + " Dog photos stay on your devices and in your Photos library, apart from the ones you choose to share under Help Scout learn."
+            ? backup + " Dog photos stay on your devices and in your Photos library, apart from the ones you choose to share under Help improve MyDoggos."
             : backup + " Dog photos stay on your devices and in your Photos library."
     }
 
@@ -244,7 +241,7 @@ struct SettingsView: View {
     private var trainingShareRow: some View {
         SettingsToggleRow(
             icon: SettingsIcon(name: "sparkles", fg: DoggoColor.marigoldDark, bg: DoggoColor.chipCream),
-            title: "Help Scout learn",
+            title: "Help improve MyDoggos",
             caption: TrainingShare.shared.isDeletionPending
                 ? "Deleting the photos you shared. If you're offline, this finishes when you're back online."
                 : "Share up to 4 photos of each dog, and how you describe it, to improve how the app describes dogs. Turning this off deletes what you shared.",

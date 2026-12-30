@@ -292,9 +292,9 @@ struct CareView: View {
     private var loadingState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .curious, size: 90)
+            SymbolTile(name: "location.magnifyingglass", isWorking: true)
             VStack(spacing: DoggoSpacing.sm) {
-                Text("Scout's sniffing around the neighborhood\u{2026}")
+                Text("Looking for places near you\u{2026}")
                     .font(DoggoTextStyle.bodyRegular)
                     .foregroundStyle(DoggoColor.inkMuted)
                 BouncingDotsView()
@@ -306,10 +306,9 @@ struct CareView: View {
     private var searchFailedState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .sad, size: 90)
-                .opacity(0.8)
+            SymbolTile(name: "wifi.exclamationmark", tone: .neutral)
             VStack(spacing: DoggoSpacing.xs) {
-                Text("Scout couldn't sniff out the neighborhood")
+                Text("Couldn't search around you")
                     .font(DoggoTextStyle.headline)
                     .foregroundStyle(DoggoColor.ink)
                 Text("Check your connection and try again.")
@@ -328,14 +327,12 @@ struct CareView: View {
     private var noPermissionState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .sad, size: 100)
-                .opacity(0.8)
-                .floatingIdle()
+            SymbolTile(name: "location.fill", tone: .sage)
             VStack(spacing: DoggoSpacing.xs) {
-                Text("Scout needs to know where you are")
+                Text("Find care near you")
                     .font(DoggoTextStyle.headline)
                     .foregroundStyle(DoggoColor.ink)
-                Text("Turn on location to see care nearby.")
+                Text("Turn on location to see vets and shelters around you.")
                     .font(DoggoTextStyle.bodyRegular)
                     .foregroundStyle(DoggoColor.inkMuted)
             }
@@ -349,8 +346,7 @@ struct CareView: View {
     private var noResultsState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .sad, size: 90)
-                .opacity(0.8)
+            SymbolTile(name: "mappin.slash", tone: .neutral)
             Text("No \(category.title.lowercased()) within \(Int(lastSearchRadiusKm)) km yet")
                 .font(DoggoTextStyle.bodyRegular)
                 .foregroundStyle(DoggoColor.inkMuted)

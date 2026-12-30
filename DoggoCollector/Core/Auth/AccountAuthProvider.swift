@@ -40,6 +40,9 @@ final class AccountAuthProvider: AuthProviding {
     /// sign-in, Google's profile name) — used to prefill the username step.
     private(set) var suggestedUsername: String?
 
+    /// Set by a finished account deletion, for the Welcome screen to say so.
+    var didDeleteAccount = false
+
     /// The nonce for the Apple request in flight; Supabase verifies its hash
     /// against the one embedded in Apple's ID token.
     private var currentAppleNonce: String?
@@ -244,6 +247,7 @@ final class AccountAuthProvider: AuthProviding {
 
     /// Account deletion path: clears both the session and the local identity.
     func signOutAndForgetLocalIdentity() {
+        didDeleteAccount = true
         local.signOut()
         signOut()
     }

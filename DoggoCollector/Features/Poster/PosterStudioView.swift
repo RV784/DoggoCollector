@@ -187,7 +187,7 @@ struct PosterStudioView: View {
         return out
     }
 
-    /// What Scout ticks off during the ceremony.
+    /// What the ceremony ticks off.
     private func readings(for purpose: PosterPurpose) -> [String] {
         guard let set = purposeTraits[purpose] else { return [] }
         // What was found in the photos; failing that (no dog found, or the

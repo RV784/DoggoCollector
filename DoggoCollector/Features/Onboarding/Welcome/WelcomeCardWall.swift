@@ -2,20 +2,16 @@
 //  WelcomeCardWall.swift
 //  DoggoCollector
 //
-//  The moving wall behind the Welcome screen (modelled on YouTube Music's
-//  sign-in screen): tall rounded cards in columns that drift slowly and
-//  forever, alternate columns in opposite directions (the middle one up, its
-//  neighbours down). On appear, every card flies in from the viewer — it
-//  starts huge and transparent, as if right in front of the lens, and lands
-//  in its slot, staggered from the centre outward.
+//  The moving wall that opens the app: the Pack's own cards, in columns that
+//  drift slowly and forever, alternate columns in opposite directions (the
+//  middle one up, its neighbours down). On appear, every card flies in from
+//  the viewer: it starts huge and transparent, as if right in front of the
+//  lens, and lands in its slot, staggered from the centre outward.
 //
-//  Cards play short street-dog clips when the app bundles any: drop files
-//  named `welcome-*.mp4` / `welcome-*.mov` anywhere under
-//  DoggoCollector/Resources/ and they're picked up automatically (the
-//  synchronized group copies them into the bundle). Until then, cards show
-//  warm Sunny-Fetch dummy art. Each clip gets ONE looping player, shared by
-//  every card showing it (an AVPlayer can drive many AVPlayerLayers), so the
-//  wall costs at most one decoder per distinct clip, not one per card.
+//  Someone with a pack sees their own dogs. Before that, the cards show the
+//  photos bundled as `welcome-*.jpg` anywhere under DoggoCollector/Resources/
+//  (none yet: a paw stands in), or play clips bundled as `welcome-*.mp4` or
+//  `.mov`. Each clip gets ONE looping player, shared by every card showing it.
 //
 
 import AVFoundation
@@ -32,8 +28,49 @@ enum WelcomeWallPhase {
     case departed
 }
 
+/// One card on the wall.
+struct WallFace {
+    var name: String
+    var caption: String
+    var image: UIImage?
+
+    /// Nobody's real dogs: what a pack might look like.
+    private static let examples = [
+        ("Laddu", "Loves biscuits"), ("Kalu", "Guards the tea stall"), ("Rani", "Boss of the lane"),
+        ("Moti", "Naps all day"), ("Bholu", "Everyone\u{2019}s friend"), ("Chikki", "Fast as anything"),
+        ("Sheru", "Shy at first"), ("Golu", "Belly rubs, please"), ("Bittu", "Never misses lunch"),
+    ]
+
+    static let placeholders = examples.map { WallFace(name: $0.0, caption: $0.1) }
+
+    /// The bundled photos on the example cards.
+    static func bundled() async -> [WallFace] {
+        let urls = ["jpg", "jpeg", "png", "heic"]
+            .flatMap { Bundle.main.urls(forResourcesWithExtension: $0, subdirectory: nil) ?? [] }
+            .filter { $0.lastPathComponent.hasPrefix("welcome-") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !urls.isEmpty else { return placeholders }
+        let images = await Task.detached { urls.map { UIImage(contentsOfFile: $0.path)?.preparingForDisplay() } }.value
+        return placeholders.enumerated().map { i, face in
+            WallFace(name: face.name, caption: face.caption, image: images[i % images.count])
+        }
+    }
+
+    /// The person's own dogs. With only a few, blank cards fill the gaps
+    /// rather than one dog filling the screen.
+    static func pack(_ dogs: [CaughtDog]) async -> [WallFace] {
+        var faces = dogs.compactMap { dog in
+            PhotoDecoder.image(from: dog.coverImageData, size: .tile, cacheKey: dog.coverCacheKey)
+                .map { WallFace(name: dog.name, caption: dog.classifiedDisplayBreed ?? dog.locationLabel, image: $0) }
+        }
+        while faces.count < 5 { faces.append(WallFace(name: "", caption: "")) }
+        return faces
+    }
+}
+
 struct WelcomeCardWall: View {
     var phase: WelcomeWallPhase
+    var faces: [WallFace] = WallFace.placeholders
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clips = WelcomeClips()
@@ -88,7 +125,9 @@ struct WelcomeCardWall: View {
             // Twice round the cycle, so the wrap point is always off screen.
             ForEach(0..<(layout.cardsPerColumn * 2), id: \.self) { row in
                 let index = row % layout.cardsPerColumn
-                WelcomeCard(seed: column * 31 + index, clip: clips.player(for: column * 7 + index))
+                // 4 is coprime with both 5 and 9, so neighbours always differ.
+                let number = column * 4 + index
+                WelcomeCard(seed: number, face: faces[number % faces.count], clip: clips.player(for: number))
                     .frame(width: layout.columnWidth, height: layout.cardHeight)
                     .modifier(FlyIn(
                         // Cards stay landed while departing — they leave by
@@ -165,37 +204,47 @@ private struct FlyIn: ViewModifier {
 
 // MARK: - A card
 
+/// The Pack's card in miniature: the photo, and a pale strip with the name.
 private struct WelcomeCard: View {
     let seed: Int
+    let face: WallFace
     let clip: AVPlayer?
 
-    private static let palettes: [(Color, Color)] = [
-        (Color(red: 0.96, green: 0.65, blue: 0.14), Color(red: 0.88, green: 0.56, blue: 0.04)),
-        (Color(red: 0.72, green: 0.88, blue: 0.92), Color(red: 0.49, green: 0.72, blue: 0.80)),
-        (Color(red: 0.97, green: 0.81, blue: 0.76), Color(red: 0.90, green: 0.60, blue: 0.55)),
-        (Color(red: 0.80, green: 0.91, blue: 0.75), Color(red: 0.55, green: 0.74, blue: 0.50)),
-        (Color(red: 0.84, green: 0.80, blue: 0.94), Color(red: 0.62, green: 0.56, blue: 0.82)),
-        (Color(red: 0.96, green: 0.89, blue: 0.66), Color(red: 0.86, green: 0.70, blue: 0.36)),
-    ]
-    private static let glyphs = ["🐕", "🐶", "🦮", "🐕‍🦺", "🐩"]
+    private let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
     var body: some View {
-        let palette = Self.palettes[abs(seed) % Self.palettes.count]
-        Color.clear
-            .overlay {
-                if let clip {
-                    SharedPlayerView(player: clip)
-                } else {
-                    LinearGradient(colors: [palette.0, palette.1], startPoint: .top, endPoint: .bottom)
-                        .overlay {
-                            Text(Self.glyphs[abs(seed * 7 + seed / 4) % Self.glyphs.count])
-                                .font(.system(size: 64))
-                                .scaleEffect(x: seed % 2 == 0 ? 1 : -1)
-                                .offset(y: CGFloat(seed % 5) * 6 - 12)
+        VStack(spacing: 0) {
+            Color.clear
+                .overlay {
+                    if let clip {
+                        SharedPlayerView(player: clip)
+                    } else if let image = face.image {
+                        Image(uiImage: image).resizable().scaledToFill()
+                    } else {
+                        ZStack {
+                            Color.white
+                            PolkaDotPlaceholder(seed: seed)
+                            Image(systemName: "pawprint.fill")
+                                .font(.system(size: 46))
+                                .foregroundStyle(.white)
+                                .rotationEffect(.degrees(seed.isMultiple(of: 2) ? 14 : -12))
                         }
+                    }
                 }
+                .clipped()
+            if !face.name.isEmpty {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(face.name).font(DoggoFont.body(14, weight: .bold)).foregroundStyle(DoggoColor.ink)
+                    Text(face.caption).font(DoggoFont.body(10.5, weight: .medium)).foregroundStyle(DoggoColor.inkMuted)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(DoggoColor.cardWhite)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .clipShape(shape)
+        .background { shape.fill(DoggoColor.cardWhite).shadow(color: DoggoColor.ink.opacity(0.10), radius: 9, y: 5) }
     }
 }
 
@@ -248,7 +297,7 @@ final class WelcomeClips {
         }
     }
 
-    /// Nil when no clips are bundled — the card falls back to dummy art.
+    /// Nil when no clips are bundled: the card shows its photo.
     func player(for index: Int) -> AVPlayer? {
         players.isEmpty ? nil : players[index % players.count]
     }

@@ -4,7 +4,7 @@
 //
 //  Life A — the Shelter Pass on screen: a warm sunlit light field
 //  (ShelterPassLightField) with an opaque paper pass floating on it, Liquid
-//  Glass chrome, Scout's paw seal, and the dog's photo.
+//  Glass chrome, the paw seal, and the dog's photo.
 //
 //  Entrance is deliberately simple and bulletproof: the pass rises and fades
 //  in once, then stays fully opaque and still. (An earlier, elaborate
@@ -252,7 +252,7 @@ struct LivingShelterPass: View {
             .frame(width: 18, height: 18)
             VStack(alignment: .leading, spacing: 1) {
                 Text(label).font(DoggoFont.body(8.5, weight: .black)).tracking(1.6)
-                    .foregroundStyle(DoggoColor.inkMuted)
+                    .foregroundStyle(DoggoColor.inkMuted).lineLimit(1).minimumScaleFactor(0.7)
                 Text(value).font(DoggoFont.body(13.5, weight: .heavy))
                     .foregroundStyle(DoggoColor.ink).lineLimit(1).minimumScaleFactor(0.8)
             }

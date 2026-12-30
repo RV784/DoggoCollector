@@ -2,7 +2,7 @@
 //  DogInsightProviding.swift
 //  DoggoCollector
 //
-//  "Scout's Sniff" — the Card Detail insight panel's data source. No real
+//  The Card Detail "About" panel's data source. No real
 //  breed classifier exists (see DogDetector — Vision only confirms "a dog is
 //  in frame"), so this is a mock/generated stand-in seeded by the dog's own
 //  id, same trick as CatchNameGenerator. A real Apple Intelligence-backed

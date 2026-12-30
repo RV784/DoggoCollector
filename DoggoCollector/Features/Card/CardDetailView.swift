@@ -93,7 +93,7 @@ struct CardDetailView: View {
                         }
 
                         if dog.isWard {
-                            SegmentedTabs(options: [(.sniff, "Scout's Sniff"), (.dossier, "Guardian Dossier")], selection: $detailTab)
+                            SegmentedTabs(options: [(.sniff, "About"), (.dossier, "Guardian Dossier")], selection: $detailTab)
                         }
 
                         if !dog.isWard || detailTab == .sniff {
@@ -206,7 +206,7 @@ struct CardDetailView: View {
             showPledgeSheet = true
         } label: {
             HStack(spacing: DoggoSpacing.md) {
-                ScoutMascot(expression: .happy, size: 44)
+                DogPicture(dog: dog, size: 52)
                 VStack(alignment: .leading, spacing: DoggoSpacing.xs) {
                     Text("Does \(dog.name) live in your neighborhood?")
                         .font(DoggoTextStyle.bodySemibold)
@@ -232,8 +232,7 @@ struct CardDetailView: View {
             .padding(DoggoSpacing.lg)
             .frame(maxWidth: .infinity)
             // Soft cream card with a border — matching the design prototype
-            // (a user-supplied screenshot) and the app's existing "Scout
-            // says something" info-card style (see CareView.scoutBanner),
+            // (a user-supplied screenshot),
             // not a bold CTA color — the "Share this doggo" button below
             // already owns marigold. A subtle elevation shadow separates
             // this specific card from that flat info-banner styling, since

@@ -517,7 +517,7 @@ struct CollectionView: View {
             // "3 photos added to Pepper ✓" after a burst goes to an existing dog.
             .toast(message: $toastMessage)
             // The gallery replaces CardDetailView as a tapped dog's screen.
-            // CardDetailView is retained in the codebase (Scout's Sniff and
+            // CardDetailView is retained in the codebase (its About panel and
             // the insight panel get repurposed from it later), just no longer
             // routed to.
             .navigationDestination(for: CaughtDog.self) { dog in

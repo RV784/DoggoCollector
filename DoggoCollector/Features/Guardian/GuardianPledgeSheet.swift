@@ -143,65 +143,69 @@ struct GuardianPledgeSheet: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
+    /// The dog's own card, being tied with a Guardian ribbon.
     private var hero: some View {
-        HStack(spacing: 14) {
-            ScoutMascot(
-                expression: .happy,
-                size: 104,
-                wearsGuardianMedal: true,
-                ribbonDrawProgress: reduceMotion ? 1 : ribbonProgress,
-                ribbonKnotScale: reduceMotion ? 1 : knotScale
-            )
-            .brightness(ribbonFlash ? 0.35 : 0)
-            .floatingIdle(distance: 5, duration: 1.6)
-
-            miniCard
-        }
-    }
-
-    private var miniCard: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             Group {
                 if let image = PhotoDecoder.image(from: dog.coverImageData, size: .tile, cacheKey: dog.coverCacheKey) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
+                    Image(uiImage: image).resizable().scaledToFill()
                 } else {
                     PolkaDotPlaceholder(seed: dog.id.hashValue)
                 }
             }
-            .frame(width: 84, height: 78)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .frame(width: 150, height: 132)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(alignment: .bottom) { ribbon }
 
             Text(dog.name)
-                .font(DoggoFont.display(13, weight: .bold))
+                .font(DoggoFont.display(16, weight: .bold))
                 .foregroundStyle(DoggoColor.ink)
                 .lineLimit(1)
         }
-        .padding(8)
-        .frame(width: 100)
-        .background(DoggoColor.cardWhite, in: RoundedRectangle(cornerRadius: 20))
-        // The design's shadows all carry a large negative spread
-        // (`0 14px 30px -16px`), which SwiftUI has no equivalent for — so
-        // every one of them is re-tuned to a tighter, lighter approximation
-        // rather than mapping blur straight to radius, which reads as a
-        // heavy glow instead of a lift.
-        .shadow(color: .black.opacity(0.20), radius: 9, y: 8)
+        .padding(10)
+        .frame(width: 170)
+        .background {
+            // A tighter, lighter shadow than the design's, whose negative
+            // spread SwiftUI can't do; on the shape alone so the ribbon and
+            // the words don't cast their own.
+            RoundedRectangle(cornerRadius: 28, style: .continuous).fill(DoggoColor.cardWhite)
+                .shadow(color: .black.opacity(0.16), radius: 10, y: 8)
+        }
         .overlay(alignment: .topTrailing) {
             if showGuardianTag {
                 Text("GUARDIAN")
-                    .font(DoggoFont.body(9, weight: .bold))
+                    .font(DoggoFont.body(10, weight: .bold))
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
                     .background(DoggoColor.marigold, in: RoundedRectangle(cornerRadius: 10))
                     .shadow(color: DoggoColor.marigold.opacity(0.5), radius: 4, y: 4)
-                    .rotationEffect(.degrees(-14))
-                    .offset(x: 10, y: -8)
+                    .rotationEffect(.degrees(12))
+                    .offset(x: 16, y: -8)
                     .transition(.scale(scale: 0).combined(with: .opacity))
             }
         }
-        .rotationEffect(.degrees(4))
+        .rotationEffect(.degrees(-2))
+        .padding(.top, 8)
+    }
+
+    private var ribbon: some View {
+        ZStack {
+            RibbonLine()
+                .trim(from: 0, to: reduceMotion ? 1 : ribbonProgress)
+                .stroke(DoggoColor.marigold, lineWidth: 18)
+                .frame(height: 18)
+            Image(systemName: "pawprint.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(DoggoColor.marigoldDark)
+                .frame(width: 36, height: 36)
+                .background(.white, in: Circle())
+                .overlay { Circle().strokeBorder(DoggoColor.marigold, lineWidth: 3) }
+                .scaleEffect(reduceMotion ? 1 : knotScale)
+        }
+        .brightness(ribbonFlash ? 0.35 : 0)
+        .frame(width: 150, height: 36)
+        .padding(.bottom, 10)
     }
 
     private var headline: some View {
@@ -789,5 +793,12 @@ private struct ConditionalShimmer: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The ribbon across the photo, a line so it can be drawn on.
+private struct RibbonLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { $0.move(to: CGPoint(x: rect.minX, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
     }
 }

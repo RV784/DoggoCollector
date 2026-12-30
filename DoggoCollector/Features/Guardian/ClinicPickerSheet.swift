@@ -111,9 +111,9 @@ struct ClinicPickerSheet: View {
     private var loadingState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .curious, size: 90)
+            SymbolTile(name: "location.magnifyingglass", isWorking: true)
             VStack(spacing: DoggoSpacing.sm) {
-                Text("Scout's sniffing around the neighborhood\u{2026}")
+                Text("Looking for clinics near you\u{2026}")
                     .font(DoggoTextStyle.bodyRegular)
                     .foregroundStyle(DoggoColor.inkMuted)
                 BouncingDotsView()
@@ -125,9 +125,8 @@ struct ClinicPickerSheet: View {
     private var errorState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .sad, size: 90)
-                .opacity(0.8)
-            Text("Scout couldn't sniff out the neighborhood")
+            SymbolTile(name: "wifi.exclamationmark", tone: .neutral)
+            Text("Couldn't search around you")
                 .font(DoggoTextStyle.headline)
                 .foregroundStyle(DoggoColor.ink)
                 .multilineTextAlignment(.center)
@@ -142,8 +141,7 @@ struct ClinicPickerSheet: View {
     private var emptyState: some View {
         VStack(spacing: DoggoSpacing.lg) {
             Spacer()
-            ScoutMascot(expression: .sad, size: 90)
-                .opacity(0.8)
+            SymbolTile(name: "mappin.slash", tone: .neutral)
             Text("No vets found \u{2014} try a different search")
                 .font(DoggoTextStyle.bodyRegular)
                 .foregroundStyle(DoggoColor.inkMuted)

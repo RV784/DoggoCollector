@@ -100,8 +100,7 @@ struct WardsListView: View {
 
     private var emptyState: some View {
         VStack(spacing: DoggoSpacing.md) {
-            ScoutMascot(expression: .idle, size: 80)
-                .opacity(0.8)
+            SymbolTile(name: "heart.fill", tone: .pink, size: 72)
             Text("No active wards right now.")
                 .font(DoggoTextStyle.bodyRegular)
                 .foregroundStyle(DoggoColor.inkMuted)

@@ -2,7 +2,7 @@
 //  PawSeal.swift
 //  DoggoCollector
 //
-//  The pass's signature mark — Scout's paw, pressed into the paper. Screen: a
+//  The pass's signature mark — a paw, pressed into the paper. Screen: a
 //  warm cream medallion with an engraved conic starburst, a hairline ring, and
 //  an amber paw (embossed feel). Print (`PawSeal.Flat`): the same emblem gone
 //  flat — paper-white disc, ink rings, a solid ink paw, no light on it.
@@ -11,7 +11,7 @@
 
 import SwiftUI
 
-/// Scout's paw — four toes over a pad, in a fixed 38×34 box (scaled by parent).
+/// A paw: four toes over a pad, in a fixed 38×34 box (scaled by parent).
 private struct PawGlyph: View {
     var color: Color
 

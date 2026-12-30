@@ -2,7 +2,7 @@
 //  InsightPanelView.swift
 //  DoggoCollector
 //
-//  "Scout's Sniff" — auto-revealed below the card on Card Detail's appear,
+//  The "About" panel: auto-revealed below the card on Card Detail's appear,
 //  not gated behind a tap. Breed-adjacent education only; never implies a
 //  health/wellbeing assessment. See DogInsightProviding for the data source
 //  (mock for now — a real Apple Intelligence-backed conformance is a planned
@@ -21,7 +21,7 @@ struct InsightPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.md) {
-            Text("SCOUT'S SNIFF")
+            Text("ABOUT \(dog.name.uppercased())")
                 .font(DoggoTextStyle.eyebrow)
                 .foregroundStyle(DoggoColor.inkMuted)
 
@@ -33,7 +33,7 @@ struct InsightPanelView: View {
                     .transition(.opacity)
             }
         }
-        .trackScreen("scouts_sniff")
+        .trackScreen("about_dog")
         .task(id: dog.classifiedBreedRaw) {
             // Re-keyed on the breed itself (not just once on appear) so a
             // user-corrected breed (setUserEditedBreed mutates
@@ -52,9 +52,9 @@ struct InsightPanelView: View {
 
     private var loading: some View {
         HStack(spacing: DoggoSpacing.md) {
-            ScoutMascot(expression: .curious, size: 64)
+            SymbolTile(name: "pawprint.fill", size: 56, isWorking: true)
             VStack(alignment: .leading, spacing: DoggoSpacing.sm) {
-                Text("Scout's having a sniff…")
+                Text("Getting to know \(dog.name)…")
                     .font(DoggoTextStyle.bodyRegular)
                     .foregroundStyle(DoggoColor.inkMuted)
                 BouncingDotsView()
@@ -86,7 +86,7 @@ struct InsightPanelView: View {
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $showBreedInfo) {
-                    Text("Scout's AI takes a guess from the photo — breeds aren't a certainty, especially for lovable street mixes.")
+                    Text("This is a guess from the photo. Breeds aren't a certainty, especially for lovable street mixes.")
                         .font(DoggoTextStyle.bodyRegular)
                         .foregroundStyle(DoggoColor.ink)
                         .padding(DoggoSpacing.lg)
@@ -105,7 +105,7 @@ struct InsightPanelView: View {
 
     private func lowConfidenceContent(_ insight: DogInsight) -> some View {
         VStack(alignment: .leading, spacing: DoggoSpacing.md) {
-            Text("Scout's stumped on this one — still a very good dog.")
+            Text("Hard to say from the photo. Still a very good dog.")
                 .font(DoggoTextStyle.bodyRegular)
                 .foregroundStyle(DoggoColor.ink)
 
@@ -156,7 +156,7 @@ struct InsightPanelView: View {
     }
 }
 
-/// Loading indicator for "Scout's having a sniff…" — three dots bouncing
+/// Loading indicator — three dots bouncing
 /// with a staggered delay, same technique as AmbientBackgroundShapes. Not a
 /// spinner, per the design brief. Internal (not private) so CareView's
 /// live-search loading state can reuse it too.

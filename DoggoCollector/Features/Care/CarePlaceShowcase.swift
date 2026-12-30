@@ -181,7 +181,7 @@ struct CarePlaceShowcase: View {
             }
         } else {
             VStack(spacing: DoggoSpacing.md) {
-                ScoutMascot(expression: .curious, size: 70)
+                SymbolTile(name: "mappin.and.ellipse", tone: .sky, size: 70)
                 Text("Pick a place to see its hours, ratings and directions.")
                     .font(DoggoTextStyle.bodyRegular)
                     .foregroundStyle(DoggoColor.inkMuted)

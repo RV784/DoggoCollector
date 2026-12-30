@@ -170,8 +170,12 @@ class AppTestCase: XCTestCase {
         let filled = copy.waitForExistence(timeout: 25)
         shot(name)
         XCTAssertTrue(filled, "The share sheet is empty")
-        let close = app.buttons.matching(NSPredicate(format: "identifier == 'header.closeButton' OR label == 'Close'")).firstMatch
-        if close.exists, close.isHittable { close.tap() } else { app.swipeDown(velocity: .fast) }
+        // The sheet's own ✕, not one on the screen behind it.
+        let close = app.buttons["header.closeButton"].firstMatch
+        for _ in 0..<3 where copy.exists {
+            if close.exists, close.isHittable { close.tap() } else { app.swipeDown(velocity: .fast) }
+            if copy.waitForNonExistence(timeout: 4) { break }
+        }
     }
 
     func shot(_ name: String) {
