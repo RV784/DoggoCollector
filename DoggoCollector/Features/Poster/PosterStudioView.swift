@@ -47,8 +47,7 @@ struct PosterStudioView: View {
     @State private var hasShared = false
     @State private var images = PosterImages()
     @State private var swarmTiles: [PosterCeremonyView.SwarmTile] = []
-    @State private var shareImage: UIImage?
-    @State private var showShare = false
+    @State private var sharing: ShareItems?
 
     @State private var hinge: DoggoHingeStatus = .unknown
     @Environment(DisplayMetrics.self) private var displayMetrics
@@ -131,11 +130,7 @@ struct PosterStudioView: View {
             Task { await importPhotos(items) }
         }
         .onChange(of: heroPhotoID) { _, _ in Task { await resolveHero() } }
-        .sheet(isPresented: $showShare) {
-            if let shareImage {
-                ActivityView(activityItems: [shareImage, shareCaption])
-            }
-        }
+        .sheet(item: $sharing) { ActivityView(activityItems: $0.items) }
     }
 
     @ViewBuilder
@@ -238,8 +233,8 @@ struct PosterStudioView: View {
     private func share() {
         guard let poster else { return }
         hasShared = true
-        shareImage = PosterRenderer.render(renderModel(poster))
-        if shareImage != nil { showShare = true }
+        guard let image = PosterRenderer.render(renderModel(poster)) else { return }
+        sharing = ShareItems(items: [image, shareCaption])
         EventTracker.track("poster_shared", ["dog_id": .id(dog.id), "poster_id": .id(poster.id),
                                              "purpose": .string(poster.purposeRaw), "layout": .string(poster.layoutRaw),
                                              "number_visible": .bool(poster.numberVisible)])
@@ -248,11 +243,12 @@ struct PosterStudioView: View {
     private var shareCaption: String {
         guard let poster else { return "" }
         let line = poster.content.freeLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = poster.content.name.isEmpty ? dog.name : poster.content.name
         var base: String
         switch poster.purpose {
-        case .missing: base = "\(dog.name) is missing \u{2014} please share \u{1F415}"
+        case .missing: base = "\(name) is missing \u{2014} please share \u{1F415}"
         case .found: base = "Found this dog safe \u{2014} is it yours? \u{1F415}"
-        case .adopt: base = "\(dog.name) is looking for a home \u{2014} please share \u{1F415}"
+        case .adopt: base = "\(name) is looking for a home \u{2014} please share \u{1F415}"
         }
         if !line.isEmpty { base += "\n" + line }
         return base

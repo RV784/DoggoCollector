@@ -194,7 +194,7 @@ struct PosterStudioPanel: View {
             row(glyph: "character.cursor.ibeam", title: "Edit details", detail: detailsSummary, action: onDetails)
             divider
             row(glyph: "signature", title: "Add a line",
-                detail: poster.content.freeLine.isEmpty ? "A handwritten note for the caption" : poster.content.freeLine,
+                detail: poster.content.freeLine.isEmpty ? "A line for the message you share" : poster.content.freeLine,
                 action: onAddLine)
             divider
             numberRow
@@ -255,12 +255,12 @@ struct PosterStudioPanel: View {
         Toggle(isOn: Binding(get: { poster.numberVisible },
                              set: { v in withAnimation(.easeOut(duration: 0.25)) { poster.numberVisible = v } })) {
             HStack(spacing: 12) {
-                rowGlyph(poster.numberVisible ? "phone.fill" : "qrcode")
+                rowGlyph(poster.numberVisible ? "phone.fill" : "bubble.left.fill")
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Show my number")
                         .font(PosterFont.baloo(16, weight: .bold))
                         .foregroundStyle(PosterPurpose.ink)
-                    Text(poster.numberVisible ? "People call you from the poster" : "A chat QR shows instead")
+                    Text(poster.numberVisible ? "People call you from the poster" : "People message whoever shared it")
                         .font(PosterFont.nunito(11.5, weight: .bold))
                         .foregroundStyle(PosterPurpose.ink.opacity(0.5))
                         .contentTransition(.interpolate)

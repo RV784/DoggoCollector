@@ -28,4 +28,8 @@ enum AppConfig {
     /// dog photos for training and Settings doesn't offer it (TrainingShare):
     /// set this only once the policy that covers it is online.
     static let privacyPolicyURL: URL? = nil
+
+    /// Instagram refuses a Story from an app without a Facebook App ID (since
+    /// January 2023). While it's nil, "Share to Story" opens the share sheet.
+    static let facebookAppID: String? = nil
 }

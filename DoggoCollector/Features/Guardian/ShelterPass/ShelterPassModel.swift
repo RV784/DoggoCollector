@@ -2,7 +2,7 @@
 //  ShelterPassModel.swift
 //  DoggoCollector
 //
-//  Flattens a CaughtDog (+ guardian handle + an optional AI age bracket) into
+//  Flattens a CaughtDog (+ guardian handle) into
 //  exactly the fields the Shelter Pass shows — so the Living Pass (screen) and
 //  the Artifact (print) read one prepared value, and each state is trivial to
 //  drive and preview. Derivations that the raw model doesn't store directly
@@ -37,7 +37,6 @@ struct ShelterPassModel {
     var issuedDate: Date
     var breed: String
     var breedEstimated: Bool         // EST. vs OBS.
-    var age: String?                 // "≈ Adult" — nil omits the cell
     var sex: String?                 // "Female"/"Male" — nil omits the cell
     var territory: String
     var handle: String               // "@rajat"
@@ -70,7 +69,7 @@ struct ShelterPassModel {
 
     // MARK: Build from a real dog
 
-    static func make(dog: CaughtDog, username: String, age: String?) -> ShelterPassModel {
+    static func make(dog: CaughtDog, username: String) -> ShelterPassModel {
         let entries = dog.sortedCareEntries
 
         // Vaccination: derived from the most recent logged "Vaccinated" entry.
@@ -130,9 +129,9 @@ struct ShelterPassModel {
             name: dog.name,
             serialDisplay: "#" + String(format: "%03d", dog.serialNumber),
             issuedDate: dog.shelterPassIssuedAt ?? .now,
-            breed: dog.breedLabel.isEmpty ? "Indie mix" : dog.breedLabel,
+            // Never `breedLabel`: with no breed read it holds a made-up "Good boy".
+            breed: dog.classifiedDisplayBreed ?? "Not known",
             breedEstimated: !dog.breedUserEdited,
-            age: age,
             sex: sexDisplay,
             territory: dog.locationLabel.isEmpty ? "Somewhere nearby" : dog.locationLabel,
             handle: "@\(username)",
@@ -152,6 +151,12 @@ struct ShelterPassModel {
             photoData: dog.coverImageData,
             photoCacheKey: dog.coverCacheKey
         )
+    }
+
+    /// A "/" in the name ("Black/White") would name a folder that isn't there,
+    /// and the PDF would quietly never be written.
+    static func fileName(for dogName: String) -> String {
+        "ShelterPass-" + dogName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-") + ".pdf"
     }
 
     static func shortDate(_ d: Date) -> String {

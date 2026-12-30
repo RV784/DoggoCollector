@@ -144,9 +144,7 @@ struct CardDetailView: View {
             }
         }
         .sheet(isPresented: $showLogSheet) {
-            LogInteractionSheet(dog: dog) { type in
-                toastMessage = "\(type.title) logged \u{2713}"
-            }
+            LogInteractionSheet(dog: dog) { toastMessage = $0 }
         }
         .fullScreenCover(isPresented: $showShelterPass) {
             ShelterPassView(dog: dog)
@@ -156,6 +154,7 @@ struct CardDetailView: View {
         }
         .alert("Rename doggo", isPresented: $showRename) {
             TextField("Name", text: $renameText)
+                .autocorrectionDisabled()   // "Laddu" is not "Lady"
             Button("Save") {
                 let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -167,6 +166,7 @@ struct CardDetailView: View {
         }
         .alert("Edit breed", isPresented: $showEditBreed) {
             TextField("Breed", text: $editBreedText)
+                .autocorrectionDisabled()
             Button("Save") {
                 let trimmed = editBreedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {

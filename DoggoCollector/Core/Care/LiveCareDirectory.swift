@@ -124,12 +124,18 @@ struct LiveCareDirectory: CarePlaceProviding {
         )
     }
 
+    /// Apple Maps files human PET-scan centres under animal services. One was
+    /// the nearest "vet" in Indiranagar, and a pledge assigns the nearest vet.
+    static func isScanCentre(_ name: String) -> Bool {
+        name.range(of: #"nuclear|\bpet[\s-]*(ct|scans?)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Filters to the actual radius (the `.required` search region is a
     /// square, so corner results can exceed a circular radius) and sorts by
     /// distance.
     private func finalize(_ places: [CarePlace], center: CLLocationCoordinate2D, radiusKm: Double) -> [CarePlace] {
         places
-            .filter { $0.distanceMeters <= radiusKm * 1_000 }
+            .filter { $0.distanceMeters <= radiusKm * 1_000 && !Self.isScanCentre($0.name) }
             .sorted { $0.distanceMeters < $1.distanceMeters }
     }
 }

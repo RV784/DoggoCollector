@@ -16,6 +16,7 @@
 
 import Foundation
 import Photos
+import UIKit
 
 enum PhotoLibrarySaver {
     /// UserDefaults key behind Settings' "Save to Photos" toggle.
@@ -70,6 +71,19 @@ enum PhotoLibrarySaver {
             try? await PHPhotoLibrary.shared().performChanges {
                 PHAssetCreationRequest.forAsset().addResource(with: .photo, data: stillData, options: nil)
             }
+        }
+    }
+
+    /// Saves a picture the person asked to keep (a share card). False when
+    /// Photos access is refused or the save failed.
+    static func save(_ image: UIImage) async -> Bool {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { return false }
+        do {
+            try await PHPhotoLibrary.shared().performChanges { PHAssetCreationRequest.creationRequestForAsset(from: image) }
+            return true
+        } catch {
+            return false
         }
     }
 }

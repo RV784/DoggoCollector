@@ -2,10 +2,9 @@
 //  MedicationReminder.swift
 //  DoggoCollector
 //
-//  The only place UNUserNotificationCenter is touched. One repeating
-//  UNTimeIntervalNotificationTrigger per schedule keeps the app trivially
-//  inside iOS's 64-pending-request cap even at real multi-dog scale (6 dogs
-//  × 3 meds = 18 requests) — see the medication-tracking plan §4.
+//  The only place UNUserNotificationCenter is touched. An ongoing medicine
+//  uses one repeating trigger, so the app stays inside iOS's 64-request cap
+//  even with many dogs; a course with an end date uses one request per dose.
 //
 
 import Foundation
@@ -21,38 +20,55 @@ enum MedicationReminder {
     }
 
     /// Cancels any existing request for this schedule first, then registers
-    /// one repeating trigger. Content names only what the user themselves
-    /// typed (drug/dosage) — never a suggestion.
+    /// new ones. Content names only what the user themselves typed
+    /// (drug/dosage) — never a suggestion.
+    ///
+    /// An ongoing medicine gets one repeating trigger. A repeating trigger
+    /// can't stop by itself, so a course with an end date gets one request per
+    /// dose instead; otherwise it would go on asking for doses after the last.
     static func schedule(for schedule: MedicationSchedule, dogName: String) {
-        let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: [schedule.notificationIdentifier])
+        cancel(schedule)
 
         let content = UNMutableNotificationContent()
         content.title = "Time for \(dogName)'s \(schedule.drugName)"
         content.body = "\(schedule.dosage) — every \(schedule.frequencyHours) hours. Scout's on it with you."
         content.sound = .default
 
-        let trigger = UNTimeIntervalNotificationTrigger(
-            timeInterval: TimeInterval(schedule.frequencyHours) * 3600,
-            repeats: true
-        )
-        let request = UNNotificationRequest(
-            identifier: schedule.notificationIdentifier,
-            content: content,
-            trigger: trigger
-        )
-        center.add(request)
+        let interval = TimeInterval(schedule.frequencyHours) * 3600
+        let ids = identifiers(of: schedule)
+        func add(_ identifier: String, after seconds: TimeInterval, repeats: Bool) {
+            UNUserNotificationCenter.current().add(UNNotificationRequest(
+                identifier: identifier, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: repeats)
+            ))
+        }
+        guard let end = schedule.endDate else { return add(ids[0], after: interval, repeats: true) }
+        for dose in 0..<remindersLeft(until: end, every: interval) {
+            add(ids[dose + 1], after: Double(dose + 1) * interval, repeats: false)
+        }
+    }
+
+    /// iOS keeps 64 pending requests for the whole app. Giving a dose starts
+    /// the count again, so this only bites if nobody opens the app for 20 doses.
+    private static let maxPerCourse = 20
+
+    static func remindersLeft(until end: Date, every interval: TimeInterval, now: Date = .now) -> Int {
+        min(max(Int(end.timeIntervalSince(now) / interval), 0), maxPerCourse)
+    }
+
+    /// Every identifier one schedule may have used: "med-…", then "med-…#1", ….
+    private static func identifiers(of schedule: MedicationSchedule) -> [String] {
+        let id = schedule.notificationIdentifier
+        return [id] + (1...maxPerCourse).map { "\(id)#\($0)" }
     }
 
     static func cancel(_ schedule: MedicationSchedule) {
         UNUserNotificationCenter.current()
-            .removePendingNotificationRequests(withIdentifiers: [schedule.notificationIdentifier])
+            .removePendingNotificationRequests(withIdentifiers: identifiers(of: schedule))
     }
 
     static func cancelAll(for dog: CaughtDog) {
-        let identifiers = (dog.medicationSchedules ?? []).map(\.notificationIdentifier)
-        guard !identifiers.isEmpty else { return }
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+        for schedule in dog.medicationSchedules ?? [] { cancel(schedule) }
     }
 
     /// A time-interval trigger's first fire is `interval` from *registration*
@@ -71,11 +87,9 @@ enum MedicationReminder {
     /// request (permission granted after the fact, restore from backup).
     static func sweep(dogs: [CaughtDog]) async {
         let center = UNUserNotificationCenter.current()
-        let pendingMedIdentifiers = Set(
-            await center.pendingNotificationRequests()
-                .map(\.identifier)
-                .filter { $0.hasPrefix("med-") }
-        )
+        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("med-") }
+        func scheduleID(of identifier: String) -> String { String(identifier.prefix { $0 != "#" }) }
+        let pendingSchedules = Set(pending.map(scheduleID(of:)))
 
         var validIdentifiers: Set<String> = []
         var toRegister: [(schedule: MedicationSchedule, dogName: String)] = []
@@ -83,16 +97,14 @@ enum MedicationReminder {
         for dog in dogs where dog.isActiveWard {
             for schedule in dog.activeMedicationSchedules {
                 validIdentifiers.insert(schedule.notificationIdentifier)
-                if !pendingMedIdentifiers.contains(schedule.notificationIdentifier) {
+                if !pendingSchedules.contains(schedule.notificationIdentifier) {
                     toRegister.append((schedule, dog.name))
                 }
             }
         }
 
-        let staleIdentifiers = pendingMedIdentifiers.subtracting(validIdentifiers)
-        if !staleIdentifiers.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: Array(staleIdentifiers))
-        }
+        let stale = pending.filter { !validIdentifiers.contains(scheduleID(of: $0)) }
+        if !stale.isEmpty { center.removePendingNotificationRequests(withIdentifiers: stale) }
 
         for entry in toRegister {
             self.schedule(for: entry.schedule, dogName: entry.dogName)

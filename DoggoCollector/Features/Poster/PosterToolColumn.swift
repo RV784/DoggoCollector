@@ -136,8 +136,8 @@ struct PosterToolColumn: View {
                 .modifier(Cascade(shown: appeared, index: 4))
             toolButton("signature", label: "Line", labeled: labeled, action: onAddLine)
                 .modifier(Cascade(shown: appeared, index: 5))
-            toolButton(poster.numberVisible ? "phone.fill" : "qrcode",
-                       label: poster.numberVisible ? "Number" : "QR", labeled: labeled) {
+            toolButton(poster.numberVisible ? "phone.fill" : "bubble.left.fill",
+                       label: poster.numberVisible ? "Number" : "Message", labeled: labeled) {
                 withAnimation(.easeOut(duration: 0.25)) { poster.numberVisible.toggle() }
             }
             .modifier(Cascade(shown: appeared, index: 6))

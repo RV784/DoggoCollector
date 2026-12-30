@@ -2,9 +2,8 @@
 //  CareEntry.swift
 //  DoggoCollector
 //
-//  One row in a ward's care timeline, logged with a single tap from
-//  LogInteractionSheet. Notes stay empty from that flow (see the sheet) —
-//  this model supports notes for future/manual entry, not seeded fake data.
+//  One thing done for a ward: fed, medicated, checked for injuries or
+//  vaccinated. Added and removed only through `CareLog`.
 //
 
 import Foundation
@@ -17,9 +16,7 @@ final class CareEntry {
     var note: String = ""
     var timestamp: Date = Date.now
     var dog: CaughtDog?
-    /// Set when this entry was logged from a MedicationSchedule's give-dose
-    /// button; nil for entries logged from the plain LogInteractionSheet
-    /// tiles (unchanged behavior).
+    /// The medicine this dose belongs to; nil for everything else.
     var scheduleId: UUID? = nil
 
     init(type: CareEntryType, note: String = "", timestamp: Date = .now, dog: CaughtDog? = nil) {

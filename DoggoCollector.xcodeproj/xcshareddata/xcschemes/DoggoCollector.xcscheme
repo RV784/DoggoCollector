@@ -28,6 +28,28 @@
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       shouldUseLaunchSchemeArgsEnv = "YES"
       shouldAutocreateTestPlan = "YES">
+      <Testables>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "AB45619A2FF79BEC00B0ACF9"
+               BuildableName = "DoggoCollectorTests.xctest"
+               BlueprintName = "DoggoCollectorTests"
+               ReferencedContainer = "container:DoggoCollector.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "AB4561A42FF79BEC00B0ACF9"
+               BuildableName = "DoggoCollectorUITests.xctest"
+               BlueprintName = "DoggoCollectorUITests"
+               ReferencedContainer = "container:DoggoCollector.xcodeproj">
+            </BuildableReference>
+         </TestableReference>
+      </Testables>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Release"

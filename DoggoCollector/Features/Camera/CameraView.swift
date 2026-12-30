@@ -43,6 +43,10 @@ struct CameraView: View {
     /// re-captures fresh. Keeps the gesture code itself "dumb" (per the
     /// plan) — no manual re-syncing needed from other zoom-changing sites.
     @State private var pinchGestureBaseFactor: CGFloat?
+    /// The camera permission was refused, so there's nothing to show or take.
+    @State private var isDenied = false
+    /// The last gallery photo didn't come out; nothing was added.
+    @State private var captureFailed = false
 
     var body: some View {
         ZStack {
@@ -72,26 +76,30 @@ struct CameraView: View {
 
                 Spacer(minLength: 0)
 
-                VStack(spacing: DoggoSpacing.md) {
-                    // Square (matches the app-wide square-photo standard —
-                    // the capture is center-cropped to a square, so what
-                    // this bracket frames is what the saved/displayed photo
-                    // actually keeps). Up to its original 170pt, but it
-                    // gives way first when the panel is short: on a narrower
-                    // phone the 4:3 panel is shorter, and with the safety tip
-                    // showing a fixed 170 overflowed the panel and pushed it
-                    // into its own bottom margin.
-                    ViewfinderBracket()
-                        .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
-                        .aspectRatio(1, contentMode: .fit)
-                        .frame(minWidth: 110, maxWidth: 170, minHeight: 110, maxHeight: 170)
+                if isDenied {
+                    deniedMessage
+                } else {
+                    VStack(spacing: DoggoSpacing.md) {
+                        // Square (matches the app-wide square-photo standard —
+                        // the capture is center-cropped to a square, so what
+                        // this bracket frames is what the saved/displayed photo
+                        // actually keeps). Up to its original 170pt, but it
+                        // gives way first when the panel is short: on a narrower
+                        // phone the 4:3 panel is shorter, and with the safety tip
+                        // showing a fixed 170 overflowed the panel and pushed it
+                        // into its own bottom margin.
+                        ViewfinderBracket()
+                            .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                            .aspectRatio(1, contentMode: .fit)
+                            .frame(minWidth: 110, maxWidth: 170, minHeight: 110, maxHeight: 170)
 
-                    Text(shotPrompt)
-                        .font(DoggoTextStyle.bodySemibold)
-                        .foregroundStyle(.white)
-                        .shadow(radius: 4)
-                        .contentTransition(.interpolate)
-                        .animation(.snappy, value: shotPrompt)
+                        Text(shotPrompt)
+                            .font(DoggoTextStyle.bodySemibold)
+                            .foregroundStyle(.white)
+                            .shadow(radius: 4)
+                            .contentTransition(.interpolate)
+                            .animation(.snappy, value: shotPrompt)
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -137,6 +145,7 @@ struct CameraView: View {
         }
         .task {
             await viewModel.start()
+            isDenied = !viewModel.cameraService.isAuthorized
         }
         .onDisappear {
             // Closed without tapping the stack: nothing is saved.
@@ -152,7 +161,7 @@ struct CameraView: View {
     private var isBurst: Bool { galleryDog == nil }
 
     private var shotPrompt: String {
-        guard isBurst else { return "Point at a doggo" }
+        guard isBurst else { return captureFailed ? "That one didn\u{2019}t come out. Try again." : "Point at a doggo" }
         switch viewModel.shots.count {
         case 0: return "Point at a doggo"
         case Self.maxShotsCount: return "That's plenty \u{2014} tap your stack"
@@ -253,6 +262,8 @@ struct CameraView: View {
                         .glassCircleChrome(size: 44)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Live Photo")
+                .accessibilityValue(livePhotoEnabled ? "On" : "Off")
             }
         }
     }
@@ -314,6 +325,23 @@ struct CameraView: View {
         return String(format: "%.1fx", value)
     }
 
+    /// Without this a refused permission was just a black panel whose shutter
+    /// did nothing.
+    private var deniedMessage: some View {
+        VStack(spacing: DoggoSpacing.md) {
+            Text("Scout can\u{2019}t see. Turn on the camera for MyDoggos in Settings.")
+                .font(DoggoTextStyle.bodySemibold)
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            .font(DoggoTextStyle.bodySemibold)
+            .foregroundStyle(DoggoColor.marigold)
+        }
+        .padding(.horizontal, DoggoSpacing.lg)
+    }
+
     private var safetyTipCard: some View {
         HStack(alignment: .top, spacing: DoggoSpacing.sm) {
             ScoutMascot(expression: .idle, size: 36)
@@ -349,6 +377,7 @@ struct CameraView: View {
                 }
                 .buttonStyle(ScalePressButtonStyle())
                 .disabled(!shutterEnabled)
+                .accessibilityLabel("Take photo")
 
                 // Whistle (left) and flip-camera (right) flank the shutter at a
                 // fixed gap — spacing = shutter width + a gap on each side, so
@@ -357,7 +386,7 @@ struct CameraView: View {
                 // next to the shutter so both quick actions are within thumb
                 // reach of the capture button.
                 HStack(spacing: 68 + DoggoSpacing.lg * 2) {
-                    roundIconButton("speaker.wave.2.fill") {
+                    roundIconButton("speaker.wave.2.fill", label: "Whistle") {
                         EventTracker.track("whistle_played", [:])
                         viewModel.replayWhistle()
                     }
@@ -367,7 +396,7 @@ struct CameraView: View {
                     // dog. The clear placeholder keeps the whistle at the same
                     // offset from the shutter whether or not flip is available.
                     if viewModel.cameraService.isCameraFlipSupported {
-                        roundIconButton("arrow.triangle.2.circlepath.camera.fill") {
+                        roundIconButton("arrow.triangle.2.circlepath.camera.fill", label: "Switch camera") {
                             viewModel.cameraService.flipCamera()
                             EventTracker.track("camera_flipped", [:])
                         }
@@ -380,7 +409,7 @@ struct CameraView: View {
                 // Back sits on the far left, the burst's stack on the far right
                 // (bottom-right corner), both clear of the centred cluster.
                 HStack {
-                    roundIconButton("chevron.left", action: onClose)
+                    roundIconButton("chevron.left", label: "Close camera", action: onClose)
                     Spacer()
                     if isBurst {
                         shotStack
@@ -390,17 +419,18 @@ struct CameraView: View {
         }
     }
 
-    private func roundIconButton(_ systemName: String, action: @escaping () -> Void) -> some View {
+    private func roundIconButton(_ systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .foregroundStyle(.white)
                 .glassCircleChrome(size: 44)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var shutterEnabled: Bool {
-        isBurst ? viewModel.canShoot : !viewModel.isCapturing
+        !isDenied && (isBurst ? viewModel.canShoot : !viewModel.isCapturing)
     }
 
     private func handleShutter() {
@@ -409,12 +439,13 @@ struct CameraView: View {
                 let photo = await viewModel.capturePhotoForGallery(
                     dog: galleryDog, in: modelContext, liveMovie: livePhotoEnabled
                 )
+                captureFailed = photo == nil
                 if photo != nil {
                     EventTracker.track("photos_added", ["dog_id": .id(galleryDog.id), "count": 1,
                                                         "source": "gallery_camera", "live": .bool(livePhotoEnabled),
                                                         "is_ward": .bool(galleryDog.isWard)])
+                    onAddedToGallery()
                 }
-                onAddedToGallery()
             }
             return
         }

@@ -31,6 +31,7 @@ struct PosterEditView: View {
     @State private var drumTool: PosterDrumTool?
 
     @State private var askForDescription = false
+    @State private var askForNumber = false
 
     enum EditSheet: Int, Identifiable { case details, colour, layout, addLine, hero, lookFor; var id: Int { rawValue } }
 
@@ -55,6 +56,16 @@ struct PosterEditView: View {
                 showChrome = true
             }
         }
+        .alert("Add your phone number?", isPresented: $askForNumber) {
+            Button("Add number") { sheet = .details }
+            Button("Share without a number") {
+                poster.numberVisible = false
+                onShare()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("People need a way to reach you. Without a number, the poster asks them to message whoever shared it.")
+        }
         .alert("Add what to look for?", isPresented: $askForDescription) {
             Button("Add description") { sheet = .lookFor }
             Button("Share anyway", role: .cancel) { onShare() }
@@ -63,11 +74,15 @@ struct PosterEditView: View {
         }
     }
 
-    /// When the photos don't agree on what the dog looks like, a Missing
-    /// poster's LOOK FOR line stays blank. Ask once before it goes out empty.
+    /// A poster nobody can answer is no use, so ask before one goes out still
+    /// saying "Add your number". And when the photos don't agree on what the dog
+    /// looks like, a Missing poster's LOOK FOR line stays blank: ask about that too.
     private func requestShare() {
         let lookFor = poster.content.blockBottomText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if poster.purpose == .missing && lookFor.isEmpty {
+        let phone = poster.content.phone.trimmingCharacters(in: .whitespacesAndNewlines)
+        if poster.numberVisible && phone.isEmpty {
+            askForNumber = true
+        } else if poster.purpose == .missing && lookFor.isEmpty {
             askForDescription = true
         } else {
             onShare()
@@ -161,9 +176,9 @@ struct PosterEditView: View {
                     // Number visibility is an inline toggle, not a sheet.
                     Button { withAnimation(.easeOut(duration: 0.2)) { poster.numberVisible.toggle() } } label: {
                         toolLabel(HStack(spacing: 5) {
-                            Image(systemName: poster.numberVisible ? "phone.fill" : "qrcode")
+                            Image(systemName: poster.numberVisible ? "phone.fill" : "bubble.left.fill")
                                 .contentTransition(.symbolEffect(.replace))
-                            Text(poster.numberVisible ? "Number" : "QR")
+                            Text(poster.numberVisible ? "Number" : "Message")
                                 .contentTransition(.interpolate)
                         })
                     }
@@ -371,7 +386,7 @@ private struct PosterAddLineSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Add a line").font(PosterFont.baloo(22)).foregroundStyle(DoggoColor.ink)
-            Text("One handwritten line \u{2014} it rides in the caption on stories, and onto the poster on the 4:5 export.")
+            Text("One line of your own. It goes in the message you share with the poster.")
                 .font(DoggoTextStyle.caption).foregroundStyle(DoggoColor.inkMuted)
             TextField("e.g. He loves everyone he meets", text: $text, axis: .vertical)
                 .font(PosterFont.caveat(22))
@@ -398,6 +413,7 @@ private struct PosterAddLineSheet: View {
 
 private struct PosterDetailsSheet: View {
     @Bindable var poster: Poster
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
@@ -410,13 +426,19 @@ private struct PosterDetailsSheet: View {
                                 TextField(field.label, text: poster.binding(field.keyPath), axis: .vertical)
                                     .font(DoggoTextStyle.bodyRegular)
                                     .keyboardType(field.isPhone ? .phonePad : .default)
+                                    .autocorrectionDisabled()   // names and places
+                                    .accessibilityLabel(field.label)
                             }
                         }
                     }
+                    if group.title == "Contact" { PosterTagsSection(poster: poster) }
                 }
             }
             .navigationTitle("Edit details")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
     }
 }

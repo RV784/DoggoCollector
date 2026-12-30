@@ -40,7 +40,7 @@ struct GuardianDossierView: View {
             }
             MedicationsSection(dog: dog, onToast: onToast)
             MedicalRecordsSection(dog: dog, onToast: onToast)
-            timelineSection
+            CareTimelineSection(dog: dog)
         }
         .confirmationDialog("Update \(dog.name)'s status", isPresented: $showStatusDialog, titleVisibility: .visible) {
             Button("Sterilized & vaccinated") { dog.sterilization = .done }
@@ -185,54 +185,6 @@ struct GuardianDossierView: View {
             .background(DoggoColor.chipCream, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
         .buttonStyle(.plain)
-    }
-
-    private var timelineSection: some View {
-        VStack(alignment: .leading, spacing: DoggoSpacing.md) {
-            Text("CARE TIMELINE")
-                .font(DoggoTextStyle.eyebrow)
-                .foregroundStyle(DoggoColor.inkMuted)
-
-            if dog.sortedCareEntries.isEmpty {
-                Text("Nothing logged yet — tap Log Interaction when you feed or check on \(dog.name).")
-                    .font(DoggoTextStyle.bodyRegular)
-                    .foregroundStyle(DoggoColor.inkMuted)
-                    .padding(DoggoSpacing.lg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(DoggoColor.chipCream, in: RoundedRectangle(cornerRadius: DoggoRadius.control))
-            } else {
-                VStack(spacing: DoggoSpacing.sm) {
-                    ForEach(dog.sortedCareEntries) { entry in
-                        careEntryRow(entry)
-                    }
-                }
-            }
-        }
-    }
-
-    private func careEntryRow(_ entry: CareEntry) -> some View {
-        HStack(spacing: DoggoSpacing.md) {
-            Image(systemName: entry.type.icon)
-                .foregroundStyle(entry.type.fg)
-                .frame(width: 40, height: 40)
-                .background(entry.type.bg, in: RoundedRectangle(cornerRadius: DoggoRadius.control))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.type.title)
-                    .font(DoggoTextStyle.bodySemibold)
-                    .foregroundStyle(DoggoColor.ink)
-                if !entry.note.isEmpty {
-                    Text(entry.note)
-                        .font(DoggoTextStyle.caption)
-                        .foregroundStyle(DoggoColor.inkMuted)
-                }
-            }
-            Spacer()
-            Text(entry.timestamp.formatted(.relative(presentation: .named)))
-                .font(DoggoTextStyle.caption)
-                .foregroundStyle(DoggoColor.inkMuted)
-        }
-        .padding(DoggoSpacing.md)
-        .background(DoggoColor.cardWhite, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 

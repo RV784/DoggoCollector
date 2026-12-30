@@ -56,6 +56,8 @@ struct HandoverPackage: Codable {
     var longitude: Double
     var caughtAt: Date
 
+    /// Optional so an invite made by an older version still opens.
+    var sex: String?
     var pledgedAt: Date?
     var sterilizationRaw: String
     var dietaryProfile: String?
@@ -94,6 +96,7 @@ struct HandoverPackage: Codable {
         longitude = dog.longitude
         caughtAt = dog.caughtAt
 
+        sex = dog.sex
         pledgedAt = dog.pledgedAt
         sterilizationRaw = dog.sterilizationRaw
         dietaryProfile = dog.dietaryProfile

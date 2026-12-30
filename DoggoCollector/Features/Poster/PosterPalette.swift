@@ -28,7 +28,9 @@ struct PosterAccent: Equatable {
     }
 }
 
-enum PosterPurpose: String, CaseIterable, Codable {
+enum PosterPurpose: String, CaseIterable, Codable, Identifiable {
+    var id: Self { self }
+
     case missing, found, adopt
 
     var title: String {

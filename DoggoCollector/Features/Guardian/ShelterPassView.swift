@@ -3,8 +3,7 @@
 //  DoggoCollector
 //
 //  Host for the redesigned Shelter Pass (Shelter Pass.dc.html). Builds the
-//  flattened ShelterPassModel (including an optional AI age bracket, briefly
-//  raced so the pass isn't held up), presents the on-screen LivingShelterPass
+//  flattened ShelterPassModel, presents the on-screen LivingShelterPass
 //  with the once-per-issuance ceremony gate, and renders the flat
 //  ShelterPassPrintDocument to PDF for Print / Share.
 //
@@ -25,10 +24,8 @@ struct ShelterPassView: View {
     @Environment(AccountAuthProvider.self) private var authProvider
 
     @State private var model: ShelterPassModel?
-    @State private var pdfURL: URL?
-    @State private var showActivitySheet = false
+    @State private var sharing: ShareItems?
 
-    private let insightProvider: DogInsightProviding = FoundationModelsInsightProvider()
 
     var body: some View {
         NavigationStack {
@@ -65,10 +62,8 @@ struct ShelterPassView: View {
                 }
         }
         .trackScreen("shelter_pass")
-        .task { await prepare() }
-        .sheet(isPresented: $showActivitySheet) {
-            if let pdfURL { ActivityView(activityItems: [pdfURL]) }
-        }
+        .onAppear(perform: prepare)
+        .sheet(item: $sharing) { ActivityView(activityItems: $0.items) }
     }
 
     private var passContent: some View {
@@ -95,15 +90,12 @@ struct ShelterPassView: View {
 
     // MARK: - Prepare
 
-    private func prepare() async {
+    private func prepare() {
         guard model == nil else { return }
         let username = authProvider.currentUsername ?? "scout"
-        // Show the pass immediately (age nil) so the mint isn't held up; the AI
-        // age bracket fills in when it resolves. In the common instant-fallback
-        // case it's there before the ceremony even reaches the AGE beat (~1.1s).
-        model = ShelterPassModel.make(dog: dog, username: username, age: nil)
-        let insight = await insightProvider.insight(for: dog)
-        model?.age = "\u{2248} \(insight.ageBracket.rawValue)"
+        // No age: the app only ever guessed one from the breed's name, or at
+        // random, which has no place on something a vet will read.
+        model = ShelterPassModel.make(dog: dog, username: username)
     }
 
     // MARK: - Export
@@ -111,7 +103,7 @@ struct ShelterPassView: View {
     private func renderPassPDF() -> URL? {
         guard let model else { return nil }
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ShelterPass-\(dog.name).pdf")
+            .appendingPathComponent(ShelterPassModel.fileName(for: dog.name))
         let ok = CardRenderer.renderPDF(
             ShelterPassPrintDocument(model: model),
             size: CGSize(width: 612, height: 900),
@@ -134,7 +126,6 @@ struct ShelterPassView: View {
     private func sharePass() {
         guard let url = renderPassPDF() else { return }
         EventTracker.track("shelter_pass_shared", ["dog_id": .id(dog.id)])
-        pdfURL = url
-        showActivitySheet = true
+        sharing = ShareItems(items: [url])
     }
 }

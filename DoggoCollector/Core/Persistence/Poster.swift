@@ -67,6 +67,11 @@ final class Poster {
         set { contentData = try? JSONEncoder().encode(newValue) }
     }
 
-    /// The three enabled chips that actually render (spec: "Three render").
-    var visibleChips: [PosterChip] { chips.filter(\.enabled).prefix(3).map { $0 } }
+    /// How many tags fit under the photo.
+    static let tagLimit = 3
+
+    /// The tags that actually print. One the owner emptied prints nothing.
+    var visibleChips: [PosterChip] {
+        chips.filter { $0.enabled && !$0.isBlank }.prefix(Self.tagLimit).map { $0 }
+    }
 }

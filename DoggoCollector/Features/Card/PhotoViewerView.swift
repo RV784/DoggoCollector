@@ -202,6 +202,7 @@ struct PhotoViewerView: View {
                     .glassCircleChrome(size: 44)
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Back")
 
             Spacer()
 

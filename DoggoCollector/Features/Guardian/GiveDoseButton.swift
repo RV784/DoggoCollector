@@ -20,7 +20,8 @@ struct GiveDoseButton: View {
 
     var body: some View {
         Button {
-            giveDose()
+            CareLog.giveDose(of: schedule, to: dog, in: modelContext)
+            onLogged()
         } label: {
             Image(systemName: "checkmark")
                 .font(.system(size: 14, weight: .bold))
@@ -33,21 +34,6 @@ struct GiveDoseButton: View {
         }
         .buttonStyle(.plain)
         .disabled(given)
-    }
-
-    private func giveDose() {
-        let entry = CareEntry(type: .medicated, note: "\(schedule.drugName) \u{00B7} \(schedule.dosage)", dog: dog)
-        entry.scheduleId = schedule.id
-        modelContext.insert(entry)
-        try? modelContext.save()
-        // Archiving a ward already cancels its reminders (CardDetailView.
-        // archiveWard) — don't let a dose logged afterward (the Dossier
-        // stays reachable for past wards) silently resurrect one.
-        if dog.isActiveWard {
-            MedicationReminder.reanchor(schedule, dogName: dog.name)
-        }
-        EventTracker.track("dose_given", ["dog_id": .id(dog.id), "schedule_id": .id(schedule.id),
-                                          "drug": .string(schedule.drugName)])
-        onLogged()
+        .accessibilityLabel(given ? "\(schedule.drugName) given" : "Give \(schedule.drugName)")
     }
 }

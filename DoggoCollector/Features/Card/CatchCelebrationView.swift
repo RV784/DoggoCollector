@@ -60,9 +60,13 @@ struct CatchCelebrationView: View {
 
     private var matches: [(dog: CaughtDog, score: Double)] { draft.rankedMatches(from: catches) }
     private var selectedDog: CaughtDog? { selectedDogID.flatMap { id in catches.first { $0.id == id } } }
-    /// A confident-enough top match gets a gentle "Looks like…?" nudge.
+    /// A top match of the same recognised breed gets a gentle "Looks like…?"
+    /// nudge. Living nearby isn't enough: that puts it on nearly every street
+    /// dog, and a wrong yes adds these photos to someone else.
     private var suggestedMatch: CaughtDog? {
-        guard let top = matches.first, top.score >= 2, selectedDogID == nil else { return nil }
+        guard let top = matches.first, top.score >= 2, selectedDogID == nil,
+              let breed = draft.breed?.breedName, breed != "mixed_or_uncertain",
+              top.dog.classifiedBreedRaw == breed else { return nil }
         return top.dog
     }
 
@@ -131,6 +135,7 @@ struct CatchCelebrationView: View {
         .onFoldChange { fold = $0 }
         .alert("Name this doggo", isPresented: $showRename) {
             TextField("Name", text: $renameText)
+                .autocorrectionDisabled()   // "Laddu" is not "Lady"
             Button("Save") {
                 let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { draft.name = trimmed }
@@ -139,6 +144,7 @@ struct CatchCelebrationView: View {
         }
         .alert("Edit breed", isPresented: $showEditBreed) {
             TextField("Breed", text: $editBreedText)
+                .autocorrectionDisabled()
             Button("Save") {
                 let trimmed = editBreedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { draft.editBreed(trimmed) }

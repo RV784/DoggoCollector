@@ -181,10 +181,9 @@ struct LivingShelterPass: View {
             VStack(alignment: .leading, spacing: 0) {
                 stamp(2, identityField("BREED", model.breed, est: model.breedEstimated))
                 stamp(3, HStack(alignment: .top, spacing: 12) {
-                    if let age = model.age { identityField("AGE", age, est: true) }
                     if let sex = model.sex { identityField("SEX", sex, est: false) }
                 }
-                .padding(.top, model.age == nil && model.sex == nil ? 0 : 11))
+                .padding(.top, model.sex == nil ? 0 : 11))
                 stamp(4, identityField("TERRITORY", model.territory, est: false).padding(.top, 11))
                 stamp(5, identityField("GUARDIAN", model.handle, est: false).padding(.top, 11))
             }

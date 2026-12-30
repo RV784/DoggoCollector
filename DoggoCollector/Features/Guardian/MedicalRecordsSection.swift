@@ -70,6 +70,7 @@ struct MedicalRecordsSection: View {
                     addTile
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Add medical record")
             }
         }
     }

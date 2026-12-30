@@ -30,7 +30,7 @@ struct PackCollectorMechanic: CollectorMechanic {
         let todayCount = catches.filter { Calendar.current.isDateInToday($0.caughtAt) }.count
         return [
             PackStat(label: "\(caughtCount) caught", isPrimary: true),
-            PackStat(label: "\(breedCount) breeds", isPrimary: false),
+            PackStat(label: breedCount == 1 ? "1 breed" : "\(breedCount) breeds", isPrimary: false),
             PackStat(label: "\(todayCount) today", isPrimary: false),
         ]
     }

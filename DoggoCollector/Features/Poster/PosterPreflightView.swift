@@ -336,6 +336,7 @@ struct PosterPreflightView: View {
                 }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(photo.id == heroID ? "Lead photo" : "Lead the poster with this photo")
         // The source each swarm tile flies out of in the ceremony.
         .matchedGeometryEffect(id: "swarmtile-\(photo.id)", in: tileNS, isSource: true)
     }
@@ -353,19 +354,23 @@ struct PosterPreflightView: View {
         HStack(spacing: 8) {
             ForEach(PosterPurpose.allCases, id: \.self) { p in
                 let active = p == purpose
-                Text(active ? "Purpose \u{00B7} \(p.title)" : p.title)
-                    .font(PosterFont.nunito(12, weight: .extraBold))
-                    .foregroundStyle(active ? Color(hex: 0x17110B) : Color(hex: 0xC3B49B))
-                    .padding(.horizontal, 13).padding(.vertical, 7)
-                    .background {
-                        if active {
-                            RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0xFFF6E7))
-                        } else {
-                            RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.07))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                Button { withAnimation(.easeOut(duration: 0.2)) { purpose = p } } label: {
+                    Text(active ? "Purpose \u{00B7} \(p.title)" : p.title)
+                        .font(PosterFont.nunito(12, weight: .extraBold))
+                        .foregroundStyle(active ? Color(hex: 0x17110B) : Color(hex: 0xC3B49B))
+                        .padding(.horizontal, 13).padding(.vertical, 7)
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 14).fill(Color(hex: 0xFFF6E7))
+                            } else {
+                                RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.07))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                            }
                         }
-                    }
-                    .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { purpose = p } }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(p.title) poster")
+                .accessibilityAddTraits(active ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }

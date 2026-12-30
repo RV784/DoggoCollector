@@ -56,6 +56,9 @@ struct MapView: View {
                     ForEach(locatedCatches) { dog in
                         Annotation(dog.name, coordinate: CLLocationCoordinate2D(latitude: dog.latitude, longitude: dog.longitude)) {
                             pin.onTapGesture { selectedDog = dog }
+                                .accessibilityElement()
+                                .accessibilityLabel(dog.name)
+                                .accessibilityAddTraits(.isButton)
                         }
                     }
                     if let youLocation {
@@ -236,17 +239,18 @@ struct MapView: View {
         } else if communityStats?.isEmpty == true {
             captionPill("No dogs looked after around here yet — be the first")
         } else {
-            captionPill("Community totals · names by neighborhood, never exact spots")
+            captionPill("Community totals, never exact spots")
         }
     }
 
     private func captionPill(_ text: String) -> some View {
         Text(text)
             .font(DoggoTextStyle.caption)
-            .foregroundStyle(DoggoColor.inkOffWhite)
+            .foregroundStyle(DoggoColor.ink)
             .padding(.horizontal, DoggoSpacing.md)
             .padding(.vertical, DoggoSpacing.xs)
-            .glassEffect(.regular, in: .capsule)
+            // Solid enough to read over any map; clear glass let it vanish.
+            .background(DoggoColor.cardWhite.opacity(0.85), in: Capsule())
     }
 
     /// One-time ask before this person's own name/counts get published —

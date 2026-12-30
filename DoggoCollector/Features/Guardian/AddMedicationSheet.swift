@@ -77,6 +77,7 @@ struct AddMedicationSheet: View {
 
                 drugNameField
                 LabeledInputField(label: "DOSAGE", placeholder: "e.g. as written on the prescription", text: $dosage)
+                    .autocorrectionDisabled()   // a dose must stay exactly as typed
                 frequencySection
                 ongoingRow
                 LabeledInputField(label: "NOTES (optional)", placeholder: "e.g. follow-up in 2 weeks", text: $notes)
@@ -152,21 +153,21 @@ struct AddMedicationSheet: View {
                 .font(DoggoTextStyle.eyebrow)
                 .foregroundStyle(DoggoColor.inkMuted)
             HStack {
-                stepperButton(systemName: "minus") { frequencyHours = max(4, frequencyHours - 2) }
+                stepperButton(systemName: "minus", label: "Fewer hours") { frequencyHours = max(4, frequencyHours - 2) }
                 Spacer()
                 Text("\(frequencyHours) hrs")
                     .font(.system(size: 24, weight: .bold, design: .rounded))
                     .foregroundStyle(DoggoColor.ink)
                     .frame(minWidth: 90)
                 Spacer()
-                stepperButton(systemName: "plus") { frequencyHours = min(48, frequencyHours + 2) }
+                stepperButton(systemName: "plus", label: "More hours") { frequencyHours = min(48, frequencyHours + 2) }
             }
             .padding(DoggoSpacing.lg)
             .background(DoggoColor.sheetCream, in: RoundedRectangle(cornerRadius: DoggoRadius.control))
         }
     }
 
-    private func stepperButton(systemName: String, action: @escaping () -> Void) -> some View {
+    private func stepperButton(systemName: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .font(.system(size: 16, weight: .semibold))
@@ -176,6 +177,7 @@ struct AddMedicationSheet: View {
                 .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 
     private var ongoingRow: some View {
@@ -243,6 +245,10 @@ struct AddMedicationSheet: View {
         notes = editing.notes ?? ""
     }
 
+    /// The picker gives a day at the current time; saved as is, a course ending
+    /// today would be over at once.
+    private var lastDay: Date? { isOngoing ? nil : MedicationSchedule.endOfDay(endDate) }
+
     private func save() {
         let trimmedName = drugName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedDosage = dosage.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -255,7 +261,7 @@ struct AddMedicationSheet: View {
             editing.drugName = trimmedName
             editing.dosage = trimmedDosage
             editing.frequencyHours = frequencyHours
-            editing.endDate = isOngoing ? nil : endDate
+            editing.endDate = lastDay
             editing.notes = trimmedNotes.isEmpty ? nil : trimmedNotes
             schedule = editing
         } else {
@@ -264,7 +270,7 @@ struct AddMedicationSheet: View {
                 dosage: trimmedDosage,
                 frequencyHours: frequencyHours,
                 startDate: startDate,
-                endDate: isOngoing ? nil : endDate,
+                endDate: lastDay,
                 notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
                 dog: dog
             )
@@ -356,5 +362,8 @@ private struct CapsuleToggle: View {
                 }
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Ongoing")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
     }
 }

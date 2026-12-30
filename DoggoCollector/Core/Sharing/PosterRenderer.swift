@@ -31,13 +31,19 @@ enum PosterRenderer {
             RadialGradient(colors: [.clear, model.accent.deep.opacity(0.10)],
                            center: .center, startRadius: 260, endRadius: 560)
 
-            // The poster, scaled down to the card size, rounded, with a soft lift.
+            // The card's soft lift, on a plain shape behind it. On the poster
+            // itself it would put a shadow under every piece of the poster too.
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
+                .fill(model.accent.groundGradient)
+                .frame(width: cardW, height: cardH)
+                .shadow(color: model.accent.deep.opacity(0.32), radius: 24, y: 14)
+
+            // The poster, scaled down to the card size, rounded.
             PosterView(model: model)
                 .frame(width: W, height: H)
                 .scaleEffect(cardW / W)
                 .frame(width: cardW, height: cardH)
                 .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-                .shadow(color: model.accent.deep.opacity(0.32), radius: 24, y: 14)
         }
         .frame(width: W, height: H)
 

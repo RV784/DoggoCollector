@@ -45,7 +45,9 @@ struct AddMedicalRecordSheet: View {
         }
         .background { LivingBackground() }
         .trackScreen("add_medical_record")
-        .presentationDetents([.height(230)])
+        // The details step needs its own height: at 230 its Save button sat
+        // below the sheet's edge.
+        .presentationDetents([step == .pick ? .height(230) : .height(560)])
         .presentationDragIndicator(.visible)
         .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.pdf], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result {
@@ -132,7 +134,7 @@ struct AddMedicalRecordSheet: View {
                 .foregroundStyle(DoggoColor.statusDoneAccent)
                 .frame(width: 36, height: 36)
                 .background(DoggoColor.statusDoneBg, in: RoundedRectangle(cornerRadius: DoggoRadius.control))
-            Text("\(pendingAttachments.count) photos/files attached")
+            Text(pendingAttachments.count == 1 ? "1 file attached" : "\(pendingAttachments.count) files attached")
                 .font(DoggoTextStyle.bodySemibold)
                 .contentTransition(.numericText(value: Double(pendingAttachments.count)))
                 .animation(.snappy, value: pendingAttachments.count)

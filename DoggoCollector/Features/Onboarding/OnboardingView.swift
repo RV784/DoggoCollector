@@ -24,10 +24,12 @@ struct OnboardingView: View {
         ZStack {
             LivingBackground()
 
-            VStack(spacing: DoggoSpacing.xxl) {
-                Spacer(minLength: DoggoSpacing.xl)
+            // Tighter while typing: with the keyboard up a small iPhone had no
+            // room left, and the question was cut to "What should we…".
+            VStack(spacing: isFocused ? DoggoSpacing.lg : DoggoSpacing.xxl) {
+                Spacer(minLength: isFocused ? 0 : DoggoSpacing.xl)
 
-                ScoutMascot(expression: .idle, size: 120)
+                ScoutMascot(expression: .idle, size: isFocused ? 84 : 120)
                     .floatingIdle()
 
                 VStack(spacing: DoggoSpacing.sm) {
@@ -35,6 +37,7 @@ struct OnboardingView: View {
                         .font(DoggoTextStyle.displayLarge)
                         .foregroundStyle(DoggoColor.ink)
                         .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
                     Text("This is how your pack will remember you.")
                         .font(DoggoTextStyle.bodyRegular)

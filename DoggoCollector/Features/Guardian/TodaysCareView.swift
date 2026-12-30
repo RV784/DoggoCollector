@@ -163,7 +163,9 @@ struct TodaysCareView: View {
             Text(row.anchorDate.formatted(date: .omitted, time: .shortened))
                 .font(.system(size: 15, weight: .bold, design: .rounded))
                 .foregroundStyle(row.state == .overdue ? DoggoColor.logInjuryFg : DoggoColor.ink)
-                .frame(width: 52, alignment: .leading)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: 66, alignment: .leading)
 
             avatar(row.dog)
                 .frame(width: 34, height: 34)

@@ -77,6 +77,9 @@ struct PosterField: Identifiable {
         let c = poster.content
         let purpose = poster.purpose
         var out: [PosterField] = []
+        // First: it's the one thing the app can't fill in.
+        out.append(.init(section: "Contact", label: "Phone number", keyPath: \.phone, isPhone: true))
+        out.append(.init(section: "Contact", label: "Caption", keyPath: \.contactCaption))
         if purpose != .found { out.append(.init(section: "Dog", label: "Name", keyPath: \.name)) }
         if purpose == .adopt { out.append(.init(section: "Dog", label: "Aka line", keyPath: \.akaLine)) }
 
@@ -94,12 +97,12 @@ struct PosterField: Identifiable {
         if purpose == .adopt { out.append(.init(section: about, label: "City note", keyPath: \.blockRightSmall)) }
 
         out.append(.init(section: "What to say", label: "Main line", keyPath: \.blockBottomText))
-        if c.blockBottomStyle == .textChip { out.append(.init(section: "What to say", label: "Tag", keyPath: \.blockBottomChip)) }
+        if c.blockBottomStyle == .textChip {
+            out.append(.init(section: "What to say", label: purpose == .missing ? "Collar" : "Extra note", keyPath: \.blockBottomChip))
+        }
         out.append(.init(section: "What to say", label: "Badge", keyPath: \.badgeValue))
         out.append(.init(section: "What to say", label: "Unit", keyPath: \.badgeUnit))
 
-        out.append(.init(section: "Contact", label: "Phone number", keyPath: \.phone, isPhone: true))
-        out.append(.init(section: "Contact", label: "Caption", keyPath: \.contactCaption))
         return out
     }
 
@@ -128,6 +131,94 @@ extension Poster {
                 })
     }
 
+}
+
+// MARK: - Tags
+
+/// The tags under the photo ("Pug · Male", "Small build"). The app fills them
+/// in, and size and coat length come from the breed, so one wrong breed can
+/// make all of them wrong: the owner can reword, remove or replace any of them.
+struct PosterTagsSection: View {
+    @Bindable var poster: Poster
+    @FocusState private var focused: UUID?
+
+    /// Three tags this long still fit side by side without being cut off.
+    private static let longestTag = 22
+
+    private var shown: [PosterChip] { poster.chips.filter(\.enabled) }
+    private var spare: [PosterChip] { poster.chips.filter { !$0.enabled && !$0.isBlank } }
+    private var hasRoom: Bool { shown.count < Poster.tagLimit }
+
+    var body: some View {
+        Section {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, tag in
+                HStack(spacing: 10) {
+                    TextField("e.g. White paws", text: text(of: tag.id))
+                        .font(DoggoTextStyle.bodyRegular)
+                        .autocorrectionDisabled()   // breeds
+                        .focused($focused, equals: tag.id)
+                        .submitLabel(.done)
+                        .onChange(of: tag.text) { old, new in
+                            // The app's own can be longer ("Greater Swiss
+                            // Mountain Dog"); those may only get shorter.
+                            let longest = max(old.count, Self.longestTag)
+                            if new.count > longest { change(tag.id) { $0.text = String(new.prefix(longest)) } }
+                        }
+                        .accessibilityLabel("Tag \(i + 1)")
+                    Button { remove(tag.id) } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(DoggoColor.inkMuted.opacity(0.6))
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Remove tag \(i + 1)")
+                }
+            }
+            if hasRoom {
+                ForEach(spare) { tag in
+                    Button { show(tag.id) } label: { Label(tag.text, systemImage: "plus") }
+                }
+                Button(action: addBlank) { Label("Write your own", systemImage: "plus") }
+            }
+        } header: {
+            Text("Tags under the photo")
+        } footer: {
+            Text("These change this poster only. If the breed is wrong, also fix it on the dog\u{2019}s page: tap \u{2022}\u{2022}\u{2022}, then Edit breed.")
+        }
+        .tint(DoggoColor.marigoldDark)
+    }
+
+    private func text(of id: UUID) -> Binding<String> {
+        Binding(get: { poster.chips.first { $0.id == id }?.text ?? "" },
+                set: { new in change(id) { $0.text = new } })
+    }
+
+    private func change(_ id: UUID, _ edit: (inout PosterChip) -> Void) {
+        var chips = poster.chips
+        guard let i = chips.firstIndex(where: { $0.id == id }) else { return }
+        edit(&chips[i])
+        poster.chips = chips
+    }
+
+    /// Removed tags stay on offer below, in case that was a slip.
+    private func remove(_ id: UUID) {
+        withAnimation(.snappy) { change(id) { $0.enabled = false } }
+    }
+
+    private func show(_ id: UUID) {
+        withAnimation(.snappy) {
+            var chips = poster.chips
+            guard let i = chips.firstIndex(where: { $0.id == id }) else { return }
+            var tag = chips.remove(at: i)
+            tag.enabled = true
+            chips.append(tag)
+            poster.chips = chips
+        }
+    }
+
+    private func addBlank() {
+        let tag = PosterChip(text: "", enabled: true, confidence: 1)
+        withAnimation(.snappy) { poster.chips.append(tag) }
+        focused = tag.id
+    }
 }
 
 // MARK: - What the photos suggest

@@ -90,7 +90,7 @@ struct MedicationsSection: View {
         let entries = dog.careEntries ?? []
         let due = schedule.nextDueDate(in: entries)
         let given = schedule.isCurrentlyGiven(in: entries)
-        let due_ = nextDueText(due)
+        let due_ = MedicationSchedule.dueText(due)
 
         return HStack(spacing: DoggoSpacing.md) {
             Button {
@@ -134,17 +134,16 @@ struct MedicationsSection: View {
         .background(DoggoColor.cardWhite, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
     }
+}
 
-    private func nextDueText(_ date: Date) -> (text: String, isOverdue: Bool) {
-        let now = Date.now
-        if date <= now {
-            return ("now", true)
-        }
+extension MedicationSchedule {
+    static func dueText(_ date: Date, now: Date = .now) -> (text: String, isOverdue: Bool) {
+        if date <= now { return ("now", true) }
         let calendar = Calendar.current
         if calendar.isDateInToday(date) {
             return (date.formatted(date: .omitted, time: .shortened), false)
         } else if calendar.isDateInTomorrow(date) {
-            return ("Tomorrow \(date.formatted(date: .omitted, time: .shortened))", false)
+            return ("tomorrow \(date.formatted(date: .omitted, time: .shortened))", false)
         } else {
             return (date.formatted(.dateTime.weekday(.abbreviated).hour().minute()), false)
         }

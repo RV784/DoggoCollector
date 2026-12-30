@@ -64,8 +64,9 @@ struct DogGalleryView: View {
     @State private var showPledgeSheet = false
     @State private var showLogSheet = false
     @State private var showShelterPass = false
-    @State private var showPosterStudio = false
-    @State private var posterPurpose: PosterPurpose = .missing
+    /// Set while the poster studio is up. The cover is bound to the purpose
+    /// itself: with a separate flag, the first poster opened on a stale one.
+    @State private var posterPurpose: PosterPurpose?
     @State private var showRename = false
     @State private var renameText = ""
     @State private var showEditBreed = false
@@ -349,17 +350,16 @@ struct DogGalleryView: View {
             }
         }
         .sheet(isPresented: $showLogSheet) {
-            LogInteractionSheet(dog: dog) { type in
-                toastMessage = "\(type.title) logged \u{2713}"
-            }
+            LogInteractionSheet(dog: dog) { toastMessage = $0 }
         }
         .fullScreenCover(isPresented: $showShelterPass) { ShelterPassView(dog: dog) }
-        .fullScreenCover(isPresented: $showPosterStudio) { PosterStudioView(dog: dog, purpose: posterPurpose) }
+        .fullScreenCover(item: $posterPurpose) { PosterStudioView(dog: dog, purpose: $0) }
         .navigationDestination(item: $viewerPhoto) { photo in
             PhotoViewerView(dog: dog, initialPhotoID: photo.id, zoomNamespace: zoomNamespace)
         }
         .alert("Rename doggo", isPresented: $showRename) {
             TextField("Name", text: $renameText)
+                .autocorrectionDisabled()   // "Laddu" is not "Lady"
             Button("Save") {
                 let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -371,6 +371,7 @@ struct DogGalleryView: View {
         }
         .alert("Edit breed", isPresented: $showEditBreed) {
             TextField("Breed", text: $editBreedText)
+                .autocorrectionDisabled()
             Button("Save") {
                 let trimmed = editBreedText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -577,6 +578,7 @@ struct DogGalleryView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Photo \(index + 1) of \(photos.count)")
         // The zoom transition's source: this tile is what the viewer enlarges
         // out of and shrinks back into.
         .matchedTransitionSource(id: photo.id, in: zoomNamespace)
@@ -780,6 +782,7 @@ struct DogGalleryView: View {
                 .glassCircleChrome(size: 58)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Take a photo of \(dog.name)")
         .background(
             Color.clear
                 .matchedGeometryEffect(id: "gallerySurface", in: morphNamespace)
@@ -810,7 +813,9 @@ struct DogGalleryView: View {
         .frame(width: 58, height: 58)
         .contentShape(Rectangle())
         .onTapGesture { setCareMode(false) }
+        .accessibilityElement()
         .accessibilityLabel("Back to photos")
+        .accessibilityAddTraits(.isButton)
     }
 
     // One definition of the care action — what it does, what it's called, what
@@ -898,7 +903,6 @@ struct DogGalleryView: View {
     private func openPoster() {
         EventTracker.track("poster_studio_opened", ["dog_id": .id(dog.id), "is_ward": .bool(dog.isWard)])
         posterPurpose = dog.isWard ? .missing : .found
-        showPosterStudio = true
     }
 
     private func closeCamera() {

@@ -32,9 +32,10 @@ struct ShareView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AccountAuthProvider.self) private var authProvider
     @State private var selectedColorway: CardColorway = .peach
-    @State private var isActivitySheetPresented = false
+    @State private var sharing: ShareItems?
     @State private var renderedImage: UIImage?
-    @State private var didSavePhoto = false
+    /// What the Save button says for a moment after a tap.
+    @State private var saveResult: String?
     @State private var insight: DogInsight?
 
     private let insightProvider: DogInsightProviding = FoundationModelsInsightProvider()
@@ -68,9 +69,9 @@ struct ShareView: View {
             VStack(spacing: DoggoSpacing.md) {
                 PillButton(title: "Share to Story", systemImage: "camera.fill", action: shareToInstagramStory)
                 HStack {
-                    textAction(didSavePhoto ? "Saved!" : "Save photo", action: savePhoto)
+                    textAction(saveResult ?? "Save photo", action: savePhoto)
                     Spacer()
-                    textAction("Share") { isActivitySheetPresented = true }
+                    textAction("Share") { sharing = ShareItems(items: shareItems) }
                 }
             }
             .padding(.horizontal, DoggoSpacing.xl)
@@ -86,8 +87,8 @@ struct ShareView: View {
         .task(id: dog.classifiedBreedRaw) {
             insight = await insightProvider.insight(for: dog)
         }
-        .sheet(isPresented: $isActivitySheetPresented) {
-            ActivityView(activityItems: shareItems)
+        .sheet(item: $sharing) {
+            ActivityView(activityItems: $0.items)
         }
     }
 
@@ -174,11 +175,12 @@ struct ShareView: View {
     private var metadataGrid: some View {
         Grid(alignment: .leading, horizontalSpacing: DoggoSpacing.lg, verticalSpacing: DoggoSpacing.sm) {
             GridRow {
-                metadataCell(label: "AGE", value: insight?.ageBracket.rawValue ?? "—")
                 // Honesty over a static label: once the user has corrected
                 // the breed by hand, it's no longer an AI guess (same
                 // principle as decision #13's removal of fake open-hours).
                 metadataCell(label: dog.breedUserEdited ? "BREED" : "BREED · AI GUESS", value: insight?.breedGuess ?? "—")
+                // No age: the app can't tell one from a photo.
+                if let sex = dog.sex { metadataCell(label: "SEX", value: sex) }
             }
             GridRow {
                 metadataCell(label: "NEIGHBORHOOD", value: dog.locationLabel)
@@ -224,15 +226,16 @@ struct ShareView: View {
 
     private func shareToInstagramStory() {
         EventTracker.track("share_to_story", ["dog_id": .id(dog.id), "colorway": .string("\(selectedColorway)")])
-        guard let url = URL(string: "instagram-stories://share"), let imageData = renderedImage?.pngData() else {
-            isActivitySheetPresented = true
+        guard let appID = AppConfig.facebookAppID,
+              let url = URL(string: "instagram-stories://share?source_application=\(appID)"), let imageData = renderedImage?.pngData() else {
+            sharing = ShareItems(items: shareItems)
             return
         }
         let pasteboardItem: [String: Any] = ["com.instagram.sharedSticker.backgroundImage": imageData]
         UIPasteboard.general.setItems([pasteboardItem], options: [.expirationDate: Date().addingTimeInterval(300)])
         UIApplication.shared.open(url, options: [:]) { success in
             if !success {
-                isActivitySheetPresented = true
+                sharing = ShareItems(items: shareItems)
             }
         }
     }
@@ -240,11 +243,11 @@ struct ShareView: View {
     private func savePhoto() {
         guard let renderedImage else { return }
         EventTracker.track("share_card_saved", ["dog_id": .id(dog.id)])
-        UIImageWriteToSavedPhotosAlbum(renderedImage, nil, nil, nil)
-        didSavePhoto = true
         Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            didSavePhoto = false
+            let saved = await PhotoLibrarySaver.save(renderedImage)
+            saveResult = saved ? "Saved!" : "Not saved. Allow Photos in Settings"
+            try? await Task.sleep(for: .seconds(saved ? 1.6 : 4))
+            saveResult = nil
         }
     }
 

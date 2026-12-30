@@ -76,7 +76,11 @@ struct HandoverAcceptSheet: View {
             do {
                 let acceptance = try await provider.accept(metadata: metadata)
                 let dog = try HandoverMaterializer.materialize(acceptance, into: modelContext)
-                await MedicationReminder.sweep(dogs: [dog])
+                // Not `sweep`: that treats every dog it isn't given as gone,
+                // and would cancel the reminders of the rest of the pack.
+                for schedule in dog.activeMedicationSchedules {
+                    MedicationReminder.schedule(for: schedule, dogName: dog.name)
+                }
                 acceptedDogName = dog.name
                 EventTracker.track("handover_accepted", ["dog_id": .id(dog.id)])
             } catch {

@@ -106,7 +106,8 @@ struct ShelterPassPrintDocument: View {
         Grid(horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 identityCell("BREED", model.breed, est: model.breedEstimated, right: true)
-                identityCell("APPROX. AGE", model.age ?? "—", est: true, right: false)
+                // Left for a vet to fill in by hand: the app can't tell.
+                identityCell("APPROX. AGE", "—", est: false, right: false)
             }
             GridRow {
                 identityCell("SEX", model.sex ?? "—", est: false, right: true)

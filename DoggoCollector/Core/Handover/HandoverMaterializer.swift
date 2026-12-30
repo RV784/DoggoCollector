@@ -32,6 +32,7 @@ enum HandoverMaterializer {
         dog.isWard = true
         dog.pledgedAt = package.pledgedAt ?? .now
         dog.wardStatusRaw = WardStatus.active.rawValue
+        dog.sex = package.sex
         dog.sterilizationRaw = package.sterilizationRaw
         dog.dietaryProfile = package.dietaryProfile
         dog.behavioralQuirks = package.behavioralQuirks

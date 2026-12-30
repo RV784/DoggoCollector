@@ -160,7 +160,10 @@ enum NeighborhoodPublisher {
             .map { "\($0.name)=\($0.count)@\($0.latitude),\($0.longitude)" }
             .sorted()
             .joined(separator: ";")
-        return "\(identity)|\(name)|\(parts)"
+        // The map ignores totals older than 90 days, so an unchanged pack still
+        // has to be published again now and then: monthly.
+        let month = Calendar.current.dateComponents([.year, .month], from: .now)
+        return "\(identity)|\(name)|\(parts)|\(month.year ?? 0)-\(month.month ?? 0)"
     }
 
     private static func accountAvailable() async -> Bool {

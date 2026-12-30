@@ -78,6 +78,11 @@ final class MedicationSchedule {
         return nextDueDate(after: lastDose.timestamp) > .now
     }
 
+    /// A course runs through the whole of its last day.
+    static func endOfDay(_ date: Date) -> Date {
+        Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: date) ?? date
+    }
+
     /// The one string used to both schedule and cancel this schedule's
     /// reminder — see `MedicationReminder`.
     var notificationIdentifier: String { "med-\(id.uuidString)" }

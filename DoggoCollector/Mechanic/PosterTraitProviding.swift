@@ -20,6 +20,8 @@ nonisolated struct PosterChip: Identifiable, Equatable, Codable {
     /// it's dropped/low-confidence; still editable back on.
     var enabled: Bool
     var confidence: Double
+
+    var isBlank: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 /// What the app filled in for one poster, exactly as the owner first saw it.
@@ -61,7 +63,8 @@ struct KnownFactsPosterTraitProvider: PosterTraitProviding {
     func traits(for dog: CaughtDog, purpose: PosterPurpose) async -> PosterTraitSet {
         var facts: [String] = []
 
-        let breed = dog.classifiedDisplayBreed ?? dog.breedLabel
+        // Never `breedLabel`: with no breed read it holds a made-up "Good boy".
+        let breed = dog.classifiedDisplayBreed ?? ""
         let shortBreed = breed.replacingOccurrences(of: " mix", with: "")
         let sex = dog.sex.flatMap { $0 == "Unknown" ? nil : $0 }
         switch (shortBreed.isEmpty, sex) {
